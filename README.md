@@ -1,0 +1,181 @@
+# ECOM — Full-Stack E-Commerce Application
+
+A full-stack e-commerce web application built with **Spring Boot** (Java 21, Spring Data JPA, MySQL) and **React** (Vite, React Router, Bootstrap, Axios). It supports product catalog browsing, category filtering, image uploads stored in MySQL, full CRUD product management, light/dark themes, and a persistent shopping cart with stock-aware checkout.
+
+---
+
+## Tech Stack
+
+### Backend (`Ecom-Backend`)
+- **Java 21** & **Spring Boot 4.2.0**
+- **Spring WebMVC** (REST API)
+- **Spring Data JPA / Hibernate**
+- **MySQL 8.0** (`mysql-connector-j`)
+- **Lombok** & **Spring Boot DevTools**
+- **Docker Compose** (for containerized MySQL setup)
+
+### Frontend (`Ecom-Frontend`)
+- **React 18** & **Vite 5**
+- **React Router DOM v6**
+- **Axios** (HTTP client configured for `http://localhost:8080/api`)
+- **Bootstrap 5**, **React-Bootstrap**, **Bootstrap Icons**, **React Icons**, & **Sass**
+
+---
+
+## Project Structure
+
+```text
+ECOM/
+├── Ecom-Backend/
+│   ├── docker-compose.yml
+│   ├── pom.xml
+│   ├── mvnw / mvnw.cmd
+│   └── src/
+│       └── main/
+│           ├── java/com/example/Ecom_Backend/
+│           │   ├── EcomBackendApplication.java
+│           │   ├── controller/ProductController.java
+│           │   ├── model/Product.java
+│           │   ├── repo/ProductRepo.java
+│           │   └── service/ProductService.java
+│           └── resources/application.properties
+└── Ecom-Frontend/
+    ├── index.html
+    ├── package.json
+    ├── vite.config.js
+    └── src/
+        ├── App.jsx
+        ├── axios.jsx
+        ├── main.jsx
+        ├── Context/Context.jsx
+        └── components/
+            ├── Navbar.jsx
+            ├── Home.jsx
+            ├── Product.jsx
+            ├── AddProduct.jsx
+            ├── UpdateProduct.jsx
+            ├── Cart.jsx
+            └── CheckoutPopup.jsx
+```
+
+---
+
+## Features
+
+- **Product Catalog (`/`)**: Displays all products in a responsive grid with product images fetched from the backend, pricing, brand, and availability badges (`Add to Cart` / `Out of Stock`).
+- **Category Filtering**: Filter products from the navbar dropdown (`Laptop`, `Headphone`, `Mobile`, `Electronics`, `Toys`, `Fashion`).
+- **Product Details (`/product/:id`)**: View full product details including description, brand, category, release date, price, and available stock, with actions to add to cart, update, or delete.
+- **Add Product (`/add_product`)**: Create new products with metadata and image upload via `multipart/form-data`.
+- **Update & Delete Product (`/product/update/:id`)**: Edit existing product information, replace product images, or delete products from the catalog.
+- **Shopping Cart & Checkout (`/cart`)**:
+  - Cart state persisted in `localStorage`.
+  - Increment/decrement item quantities (enforcing available `stockQuantity`) or remove items.
+  - Checkout confirmation modal (`CheckoutPopup`) that updates remaining stock quantities on the backend and clears the cart.
+- **Light / Dark Theme Toggle**: Switch between light and dark themes from the navbar (persisted in `localStorage`).
+
+---
+
+## Getting Started
+
+### Prerequisites
+- **Java 21** (JDK 21)
+- **Docker & Docker Compose** (or a local MySQL 8.0 instance)
+- **Node.js** (v18+ recommended) and **npm**
+
+### 1. Start the MySQL Database
+
+From the `Ecom-Backend` directory, start the MySQL 8.0 container using Docker Compose:
+
+```bash
+cd Ecom-Backend
+docker compose up -d
+```
+
+This starts a MySQL 8.0 container (`springboot-mysql`) with:
+- **Host Port:** `3307` (mapped to container port `3306`)
+- **Database:** `Ecom`
+- **Username:** `root`
+- **Password:** `Ecom`
+
+> **Note:** If you prefer using a local MySQL installation instead of Docker, update `spring.datasource.url`, `spring.datasource.username`, and `spring.datasource.password` in `Ecom-Backend/src/main/resources/application.properties`.
+
+### 2. Run the Backend
+
+From the `Ecom-Backend` directory:
+
+**Windows (PowerShell / CMD):**
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+**macOS / Linux:**
+```bash
+./mvnw spring-boot:run
+```
+
+The backend API will start on `http://localhost:8080`. Hibernate (`spring.jpa.hibernate.ddl-auto=update`) will automatically create/update the `product` table.
+
+### 3. Run the Frontend
+
+Open a new terminal, navigate to `Ecom-Frontend`, install dependencies, and start the Vite development server:
+
+```bash
+cd Ecom-Frontend
+npm install
+npm run dev
+```
+
+The frontend will be available at the local URL printed by Vite (by default `http://localhost:5173`).
+
+---
+
+## API Reference
+
+Base URL: `http://localhost:8080/api` (CORS enabled via `@CrossOrigin`)
+
+| Method | Endpoint | Description | Request Body |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api` | Health / greeting check | — |
+| `GET` | `/api/products` | Fetch all products | — |
+| `GET` | `/api/product/{id}` | Fetch a single product by ID | — |
+| `GET` | `/api/product/{productId}/image` | Fetch a product's image binary | — |
+| `POST` | `/api/product` | Create a new product with image | `multipart/form-data` (`product` JSON + `imageFile`) |
+| `PUT` | `/api/product/{id}` | Update an existing product | `multipart/form-data` (`product` JSON + `imageFile`) |
+| `DELETE` | `/api/product/{id}` | Delete a product by ID | — |
+
+### Product Entity Schema
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `Integer` | Auto-generated primary key |
+| `name` | `String` | Product name |
+| `description` | `String` | Product description |
+| `brand` | `String` | Product brand |
+| `price` | `BigDecimal` | Product price |
+| `category` | `String` | Product category |
+| `releaseDate` | `Date` | Release date |
+| `productAvailable` | `Boolean` | Availability flag |
+| `stockQuantity` | `Integer` | Units in stock |
+| `imageName` | `String` | Original uploaded filename |
+| `imageType` | `String` | Image MIME type |
+| `imageData` | `byte[]` (`LONGBLOB`) | Binary image stored in MySQL |
+
+---
+
+## Frontend Routes
+
+| Path | Component | Description |
+| :--- | :--- | :--- |
+| `/` | `Home` | Product grid and category filtering |
+| `/add_product` | `AddProduct` | Form to add a new product |
+| `/product/:id` | `Product` | Product detail view with Edit/Delete/Add to Cart |
+| `/product/update/:id` | `UpdateProduct` | Form to update product details and image |
+| `/cart` | `Cart` | Shopping cart and checkout confirmation modal |
+
+---
+
+## Notes Before Pushing to GitHub
+
+- `Ecom-Backend/src/main/resources/application.properties` and `Ecom-Backend/docker-compose.yml` contain default local development credentials (`root` / `Ecom`). Replace or externalize them with environment variables before deploying to production.
+- `Ecom-Frontend/src/components/Navbar.jsx` includes a search bar that calls `GET /api/products/search?keyword=...`, which is not yet implemented in `ProductController.java`.
+- `Ecom-Frontend/` currently contains its own nested `.git` folder; if you plan to push the entire `ECOM` directory as a single monorepo, consider removing the nested `.git` folder inside `Ecom-Frontend` before initializing git at the root.
