@@ -63,6 +63,7 @@ ECOM/
 ## Features
 
 - **Product Catalog (`/`)**: Displays all products in a responsive grid with product images fetched from the backend, pricing, brand, and availability badges (`Add to Cart` / `Out of Stock`).
+- **Live Product Search**: Search products by keyword (matching name, description, brand, or category) directly from the navbar search bar.
 - **Category Filtering**: Filter products from the navbar dropdown (`Laptop`, `Headphone`, `Mobile`, `Electronics`, `Toys`, `Fashion`).
 - **Product Details (`/product/:id`)**: View full product details including description, brand, category, release date, price, and available stock, with actions to add to cart, update, or delete.
 - **Add Product (`/add_product`)**: Create new products with metadata and image upload via `multipart/form-data`.
@@ -137,6 +138,7 @@ Base URL: `http://localhost:8080/api` (CORS enabled via `@CrossOrigin`)
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api` | Health / greeting check | — |
 | `GET` | `/api/products` | Fetch all products | — |
+| `GET` | `/api/products/search?keyword={keyword}` | Search products by name, description, brand, or category | — |
 | `GET` | `/api/product/{id}` | Fetch a single product by ID | — |
 | `GET` | `/api/product/{productId}/image` | Fetch a product's image binary | — |
 | `POST` | `/api/product` | Create a new product with image | `multipart/form-data` (`product` JSON + `imageFile`) |
@@ -177,5 +179,4 @@ Base URL: `http://localhost:8080/api` (CORS enabled via `@CrossOrigin`)
 ## Notes Before Pushing to GitHub
 
 - `Ecom-Backend/src/main/resources/application.properties` and `Ecom-Backend/docker-compose.yml` contain default local development credentials (`root` / `Ecom`). Replace or externalize them with environment variables before deploying to production.
-- `Ecom-Frontend/src/components/Navbar.jsx` includes a search bar that calls `GET /api/products/search?keyword=...`, which is not yet implemented in `ProductController.java`.
 - `Ecom-Frontend/` currently contains its own nested `.git` folder; if you plan to push the entire `ECOM` directory as a single monorepo, consider removing the nested `.git` folder inside `Ecom-Frontend` before initializing git at the root.

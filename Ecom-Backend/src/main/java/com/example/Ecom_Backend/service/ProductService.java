@@ -38,4 +38,11 @@ public class ProductService {
     public void deleteProductById(int id) {
         repo.deleteById(id);
     }
+
+    public List<Product> searchProducts(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return repo.findAll();
+        }
+        return repo.searchProducts(keyword.trim());
+    }
 }
