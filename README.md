@@ -9,8 +9,9 @@ A full-stack e-commerce web application built with **Spring Boot** (Java 21, Spr
 ### Backend (`Ecom-Backend`)
 - **Java 21** & **Spring Boot 4.2.0**
 - **Spring WebMVC** (REST API)
-- **Spring Data JPA / Hibernate**
+- **Spring Data JPA / Hibernate** (`ddl-auto=validate`)
 - **MySQL 8.0** (`mysql-connector-j`)
+- **Flyway** (`spring-boot-starter-flyway`, `flyway-mysql`) for versioned database migrations
 - **Lombok** & **Spring Boot DevTools**
 - **Docker Compose** (for containerized MySQL setup)
 
@@ -38,7 +39,12 @@ ECOM/
 │           │   ├── model/Product.java
 │           │   ├── repo/ProductRepo.java
 │           │   └── service/ProductService.java
-│           └── resources/application.properties
+│           └── resources/
+│               ├── application.properties
+│               └── db/migration/
+│                   ├── V1__create_product_table.sql
+│                   ├── V2__insert_sample_products.sql
+│                   └── V3__update_categories_and_images.sql
 └── Ecom-Frontend/
     ├── index.html
     ├── package.json
@@ -114,7 +120,7 @@ From the `Ecom-Backend` directory:
 ./mvnw spring-boot:run
 ```
 
-The backend API will start on `http://localhost:8080`. Hibernate (`spring.jpa.hibernate.ddl-auto=update`) will automatically create/update the `product` table.
+The backend API will start on `http://localhost:8080`. On startup, **Flyway** automatically runs the SQL migrations in `Ecom-Backend/src/main/resources/db/migration/` to create the `product` table and seed sample products, while Hibernate validates the schema (`spring.jpa.hibernate.ddl-auto=validate`).
 
 ### 3. Run the Frontend
 
@@ -127,6 +133,20 @@ npm run dev
 ```
 
 The frontend will be available at the local URL printed by Vite (by default `http://localhost:5173`).
+
+---
+
+## Database Migrations (Flyway)
+
+Schema creation and seed data are managed by Flyway (`spring-boot-starter-flyway` + `flyway-mysql`) with Hibernate set to `spring.jpa.hibernate.ddl-auto=validate`. Migrations in `Ecom-Backend/src/main/resources/db/migration/` run automatically in order on startup:
+
+| Version | Script | Description |
+| :--- | :--- | :--- |
+| `V1` | `V1__create_product_table.sql` | Creates the `product` table (`InnoDB`) matching the JPA `Product` entity |
+| `V2` | `V2__insert_sample_products.sql` | Seeds 8 initial sample products |
+| `V3` | `V3__update_categories_and_images.sql` | Aligns product categories (`Mobile`, `Headphone`, `Laptop`, `Fashion`, `Electronics`, `Toys`) with the frontend and populates placeholder PNG image data |
+
+> **Note:** If your `Ecom` database already has a `product` table created by Hibernate before Flyway was added, either recreate the Docker volume (`docker compose down -v`, then `docker compose up -d`) or enable Flyway baselining (`spring.flyway.baseline-on-migrate=true`).
 
 ---
 
@@ -179,4 +199,3 @@ Base URL: `http://localhost:8080/api` (CORS enabled via `@CrossOrigin`)
 ## Notes Before Pushing to GitHub
 
 - `Ecom-Backend/src/main/resources/application.properties` and `Ecom-Backend/docker-compose.yml` contain default local development credentials (`root` / `Ecom`). Replace or externalize them with environment variables before deploying to production.
-- `Ecom-Frontend/` currently contains its own nested `.git` folder; if you plan to push the entire `ECOM` directory as a single monorepo, consider removing the nested `.git` folder inside `Ecom-Frontend` before initializing git at the root.
