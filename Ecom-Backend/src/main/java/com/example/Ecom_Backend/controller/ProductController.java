@@ -52,16 +52,21 @@ public class ProductController {
         }
     }
     @GetMapping("/product/{productId}/image")
-    public ResponseEntity<byte[]> getImageByProductId(@PathVariable int productId){
+    public ResponseEntity<byte[]> getImageByProductId(@PathVariable int productId) {
         Product product = service.getProductById(productId);
-        if (product == null || product.getImageData() == null) {
+        if (product == null || product.getImageData() == null || product.getImageData().length == 0) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
-        byte[] imageFile = product.getImageData();
+
+        MediaType mediaType = (product.getImageType() != null && !product.getImageType().isBlank())
+                ? MediaType.valueOf(product.getImageType())
+                : MediaType.IMAGE_PNG;
+
         return ResponseEntity.ok()
-                .contentType(MediaType.valueOf(product.getImageType()))
-                .body(imageFile);
+                .contentType(mediaType)
+                .body(product.getImageData());
     }
+
     @PutMapping("product/{id}")
     public ResponseEntity<String> updateProduct(@PathVariable int id,@RequestPart Product product,
                                                 @RequestPart MultipartFile imageFile) throws IOException {
