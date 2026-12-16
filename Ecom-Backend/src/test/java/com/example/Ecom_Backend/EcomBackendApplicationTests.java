@@ -4,7 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class EcomBackendApplicationTests {
+class EcomBackendApplicationTests extends AbstractIntegrationTest {
 
 	@Test
 	void contextLoads() {
