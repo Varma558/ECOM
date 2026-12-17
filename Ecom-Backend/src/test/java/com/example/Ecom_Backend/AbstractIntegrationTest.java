@@ -28,5 +28,6 @@ public abstract class AbstractIntegrationTest {
         registry.add("jwt.expiration-seconds", () -> "3600");
         registry.add("app.admin.email", () -> TEST_ADMIN_EMAIL);
         registry.add("app.admin.password", () -> TEST_ADMIN_PASSWORD);
+        registry.add("app.cors.allowed-origin", () -> "http://localhost:5173");
     }
 }
