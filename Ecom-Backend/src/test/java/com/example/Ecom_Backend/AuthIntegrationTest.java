@@ -114,6 +114,16 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void registerWithSameEmailInDifferentCaseFailsAsDuplicate() throws Exception {
+        registerAndGetToken("MixedCase@Example.com", "Password123!");
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(authJson("mixedcase@example.com", "AnotherPass123!")))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void registerWithInvalidBodyFailsValidation() throws Exception {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -186,6 +196,13 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("USER"));
+
+        String savedRole = jdbcTemplate.queryForObject(
+                "SELECT role FROM users WHERE email = ?",
+                String.class,
+                "mallory@example.com"
+        );
+        assertThat(savedRole).isEqualTo("USER");
     }
 
     @Test
