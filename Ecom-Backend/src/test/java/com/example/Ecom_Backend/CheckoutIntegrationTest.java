@@ -136,10 +136,12 @@ class CheckoutIntegrationTest extends AbstractIntegrationTest {
         Product updated1 = productRepo.findById(p1.getId()).orElseThrow();
         assertThat(updated1.getStockQuantity()).isEqualTo(3);
         assertThat(updated1.getProductAvailable()).isTrue();
+        assertThat(updated1.getImageData()).isEqualTo(VALID_PNG);
 
         Product updated2 = productRepo.findById(p2.getId()).orElseThrow();
         assertThat(updated2.getStockQuantity()).isEqualTo(0);
         assertThat(updated2.getProductAvailable()).isFalse();
+        assertThat(updated2.getImageData()).isEqualTo(VALID_PNG);
     }
 
     @Test
@@ -266,56 +268,157 @@ class CheckoutIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void tenConcurrentCheckoutsOfLastItemAllowOnlyOneToSucceedAndKeepStockAtZero() throws Exception {
-        String userToken = registerOrLoginUser("buyer7@example.com", "Password123!");
-        Product lastItem = createProduct("Limited Edition Watch", "500.00", 1);
-        String payload = "[{\"productId\":" + lastItem.getId() + ",\"quantity\":1}]";
+    void unavailableProductReturns409AndDoesNotChangeStock() throws Exception {
+        String userToken = registerOrLoginUser("buyer8@example.com", "Password123!");
+        Product unavailable = createProduct("Discontinued Item", "75.00", 5);
+        unavailable.setProductAvailable(false);
+        unavailable = productRepo.save(unavailable);
 
-        int threadCount = 10;
-        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-        CountDownLatch readyLatch = new CountDownLatch(threadCount);
-        CountDownLatch startLatch = new CountDownLatch(1);
-        List<Future<Integer>> futures = new ArrayList<>();
+        mockMvc.perform(post("/api/checkout")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"productId\":" + unavailable.getId() + ",\"quantity\":1}]"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.message").value(containsString("Discontinued Item")));
 
-        try {
-            for (int i = 0; i < threadCount; i++) {
-                Callable<Integer> task = () -> {
+        Product reloaded = productRepo.findById(unavailable.getId()).orElseThrow();
+        assertThat(reloaded.getStockQuantity()).isEqualTo(5);
+        assertThat(reloaded.getProductAvailable()).isFalse();
+    }
+
+    @Test
+    void moreThan50LinesInOneCheckoutReturns400AndChangesNothing() throws Exception {
+        String userToken = registerOrLoginUser("buyer9@example.com", "Password123!");
+        Product p = createProduct("Bulk Line Guard Item", "10.00", 100);
+
+        StringBuilder payload = new StringBuilder("[");
+        for (int i = 0; i < 51; i++) {
+            if (i > 0) {
+                payload.append(',');
+            }
+            payload.append("{\"productId\":").append(p.getId()).append(",\"quantity\":1}");
+        }
+        payload.append(']');
+
+        mockMvc.perform(post("/api/checkout")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload.toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+
+        assertThat(productRepo.findById(p.getId()).orElseThrow().getStockQuantity()).isEqualTo(100);
+    }
+
+    @Test
+    void oppositeOrderConcurrentCheckoutsFinishWithoutDeadlock() throws Exception {
+        String userToken = registerOrLoginUser("buyer10@example.com", "Password123!");
+
+        for (int round = 0; round < 5; round++) {
+            Product productA = createProduct("Deadlock Item A " + round, "20.00", 5);
+            Product productB = createProduct("Deadlock Item B " + round, "30.00", 5);
+
+            String payloadAB = "["
+                    + "{\"productId\":" + productA.getId() + ",\"quantity\":2},"
+                    + "{\"productId\":" + productB.getId() + ",\"quantity\":1}"
+                    + "]";
+            String payloadBA = "["
+                    + "{\"productId\":" + productB.getId() + ",\"quantity\":2},"
+                    + "{\"productId\":" + productA.getId() + ",\"quantity\":1}"
+                    + "]";
+
+            ExecutorService executor = Executors.newFixedThreadPool(2);
+            CountDownLatch readyLatch = new CountDownLatch(2);
+            CountDownLatch startLatch = new CountDownLatch(1);
+            try {
+                Future<Integer> futureAB = executor.submit(() -> {
                     readyLatch.countDown();
                     startLatch.await(10, TimeUnit.SECONDS);
-                    MvcResult res = mockMvc.perform(post("/api/checkout")
+                    return mockMvc.perform(post("/api/checkout")
                                     .header("Authorization", "Bearer " + userToken)
                                     .contentType(MediaType.APPLICATION_JSON)
-                                    .content(payload))
-                            .andReturn();
-                    return res.getResponse().getStatus();
-                };
-                futures.add(executor.submit(task));
+                                    .content(payloadAB))
+                            .andReturn().getResponse().getStatus();
+                });
+                Future<Integer> futureBA = executor.submit(() -> {
+                    readyLatch.countDown();
+                    startLatch.await(10, TimeUnit.SECONDS);
+                    return mockMvc.perform(post("/api/checkout")
+                                    .header("Authorization", "Bearer " + userToken)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(payloadBA))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                assertThat(readyLatch.await(10, TimeUnit.SECONDS)).isTrue();
+                startLatch.countDown();
+
+                assertThat(futureAB.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+                assertThat(futureBA.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+
+                assertThat(productRepo.findById(productA.getId()).orElseThrow().getStockQuantity()).isEqualTo(2);
+                assertThat(productRepo.findById(productB.getId()).orElseThrow().getStockQuantity()).isEqualTo(2);
+            } finally {
+                executor.shutdownNow();
             }
+        }
+    }
 
-            assertThat(readyLatch.await(10, TimeUnit.SECONDS)).isTrue();
-            startLatch.countDown();
+    @Test
+    void tenConcurrentCheckoutsOfLastItemAllowOnlyOneToSucceedAcrossRepeatedRounds() throws Exception {
+        String userToken = registerOrLoginUser("buyer7@example.com", "Password123!");
+        int threadCount = 10;
 
-            int successCount = 0;
-            int conflictCount = 0;
-            for (Future<Integer> future : futures) {
-                int status = future.get(30, TimeUnit.SECONDS);
-                if (status == 200) {
-                    successCount++;
-                } else if (status == 409) {
-                    conflictCount++;
-                } else {
-                    throw new AssertionError("Unexpected HTTP status during concurrent checkout: " + status);
+        for (int round = 0; round < 5; round++) {
+            Product lastItem = createProduct("Limited Edition Watch " + round, "500.00", 1);
+            String payload = "[{\"productId\":" + lastItem.getId() + ",\"quantity\":1}]";
+
+            ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+            CountDownLatch readyLatch = new CountDownLatch(threadCount);
+            CountDownLatch startLatch = new CountDownLatch(1);
+            List<Future<Integer>> futures = new ArrayList<>();
+
+            try {
+                for (int i = 0; i < threadCount; i++) {
+                    Callable<Integer> task = () -> {
+                        readyLatch.countDown();
+                        startLatch.await(10, TimeUnit.SECONDS);
+                        MvcResult res = mockMvc.perform(post("/api/checkout")
+                                        .header("Authorization", "Bearer " + userToken)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(payload))
+                                .andReturn();
+                        return res.getResponse().getStatus();
+                    };
+                    futures.add(executor.submit(task));
                 }
+
+                assertThat(readyLatch.await(10, TimeUnit.SECONDS)).isTrue();
+                startLatch.countDown();
+
+                int successCount = 0;
+                int conflictCount = 0;
+                for (Future<Integer> future : futures) {
+                    int status = future.get(30, TimeUnit.SECONDS);
+                    if (status == 200) {
+                        successCount++;
+                    } else if (status == 409) {
+                        conflictCount++;
+                    } else {
+                        throw new AssertionError("Unexpected HTTP status during concurrent checkout: " + status);
+                    }
+                }
+
+                assertThat(successCount).isEqualTo(1);
+                assertThat(conflictCount).isEqualTo(9);
+
+                Product reloaded = productRepo.findById(lastItem.getId()).orElseThrow();
+                assertThat(reloaded.getStockQuantity()).isEqualTo(0);
+                assertThat(reloaded.getProductAvailable()).isFalse();
+            } finally {
+                executor.shutdownNow();
             }
-
-            assertThat(successCount).isEqualTo(1);
-            assertThat(conflictCount).isEqualTo(9);
-
-            Product reloaded = productRepo.findById(lastItem.getId()).orElseThrow();
-            assertThat(reloaded.getStockQuantity()).isEqualTo(0);
-            assertThat(reloaded.getProductAvailable()).isFalse();
-        } finally {
-            executor.shutdownNow();
         }
     }
 }
