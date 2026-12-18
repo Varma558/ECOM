@@ -3,7 +3,7 @@ import path from 'node:path';
 import { useContext } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AxiosError } from 'axios';
+import axios, { AxiosError } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import API from '../axios';
 import App from '../App';
@@ -116,6 +116,8 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     });
 
     API.defaults.adapter = adapterMock;
+    axios.defaults.adapter = (config) =>
+      Promise.reject(new Error(`Unexpected direct axios call: ${config?.url}`));
   });
 
   it('uses shared axios instance in all components/contexts without hardcoded http://localhost URLs', () => {
@@ -366,5 +368,117 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     await user.click(addBtn);
 
     expect(screen.getByTestId('qty')).toHaveTextContent('2');
+  });
+
+  it('shows "Invalid email or password" on 401 from /auth/login without logging out or redirecting', async () => {
+    const user = userEvent.setup();
+    const existingToken = futureToken('USER');
+    localStorage.setItem('token', existingToken);
+    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
+
+    adapterMock.mockImplementation(async (config) => {
+      if (config.url === '/auth/login' && config.method === 'post') {
+        return Promise.reject(
+          makeAxiosError(401, { status: 401, message: 'Invalid email or password' }, config)
+        );
+      }
+      if (config.url === '/products') {
+        return { status: 200, data: sampleProducts, headers: {}, config };
+      }
+      return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
+    });
+
+    window.history.pushState({}, '', '/login');
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), 'wrong@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'WrongPass123!');
+    await user.click(screen.getByRole('button', { name: /sign in|login/i }));
+
+    expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
+    expect(localStorage.getItem('token')).toBe(existingToken);
+    expect(window.location.pathname).toBe('/login');
+  });
+
+  it('shows validation and server errors on Login page', async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/login');
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /sign in|login/i }));
+    expect(await screen.findByText(/valid email|email is required/i)).toBeInTheDocument();
+    expect(adapterMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ url: '/auth/login', method: 'post' })
+    );
+
+    adapterMock.mockImplementation(async (config) => {
+      if (config.url === '/auth/login' && config.method === 'post') {
+        return Promise.reject(
+          makeAxiosError(500, { status: 500, message: 'An unexpected error occurred' }, config)
+        );
+      }
+      if (config.url === '/products') {
+        return { status: 200, data: sampleProducts, headers: {}, config };
+      }
+      return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
+    });
+
+    await user.type(screen.getByLabelText(/email/i), 'user@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'Password123!');
+    await user.click(screen.getByRole('button', { name: /sign in|login/i }));
+
+    expect(await screen.findByText(/an unexpected error occurred/i)).toBeInTheDocument();
+  });
+
+  it('allows Register to create an account and sign the user in', async () => {
+    const user = userEvent.setup();
+    const regToken = futureToken('USER', 'newbuyer@example.com');
+
+    adapterMock.mockImplementation(async (config) => {
+      if (config.url === '/auth/register' && config.method === 'post') {
+        return {
+          status: 201,
+          data: {
+            token: regToken,
+            user: { id: 3, email: 'newbuyer@example.com', role: 'USER' },
+          },
+          headers: {},
+          config,
+        };
+      }
+      if (config.url === '/products') {
+        return { status: 200, data: sampleProducts, headers: {}, config };
+      }
+      return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
+    });
+
+    window.history.pushState({}, '', '/register');
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), 'newbuyer@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'Password123!');
+    await user.click(screen.getByRole('button', { name: /register|create account|sign up/i }));
+
+    await waitFor(() => {
+      expect(localStorage.getItem('token')).toBe(regToken);
+      expect(window.location.pathname).toBe('/');
+    });
+    expect(screen.getByRole('button', { name: /logout/i })).toBeInTheDocument();
+  });
+
+  it('clears token on Logout while keeping cart items', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('token', futureToken('USER'));
+    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
+    localStorage.setItem('cart', JSON.stringify([{ ...sampleProducts[0], quantity: 1 }]));
+
+    render(<App />);
+    const logoutBtn = await screen.findByRole('button', { name: /logout/i });
+    await user.click(logoutBtn);
+
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('user')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('cart'))).toHaveLength(1);
+    expect(screen.getByRole('link', { name: /login/i })).toBeInTheDocument();
   });
 });
