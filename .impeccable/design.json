@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "name": "ECOM Editorial Storefront",
+  "mode": "operate",
+  "direction": "Clean Modern Editorial Storefront — crisp typography, generous whitespace, warm neutral surfaces",
+  "fonts": {
+    "sans": "\"Public Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Helvetica, Arial, sans-serif",
+    "weights": [400, 500, 600, 700]
+  },
+  "radii": {
+    "sm": "8px",
+    "md": "10px",
+    "card": "14px",
+    "pill": "999px"
+  },
+  "themes": {
+    "light": {
+      "bgCanvas": "#f7f5f0",
+      "bgSurface": "#ffffff",
+      "bgSurfaceSubtle": "#efece5",
+      "bgSurfaceHover": "#e7e2d8",
+      "textPrimary": "#191815",
+      "textSecondary": "#5b574f",
+      "textMuted": "#635e55",
+      "borderSubtle": "#e4dfd5",
+      "borderStrong": "#c8c0b3",
+      "accent": "#1b4332",
+      "accentHover": "#143326",
+      "accentInk": "#ffffff",
+      "accentSoft": "#e6efea",
+      "accentSoftInk": "#163829",
+      "danger": "#b42318",
+      "dangerSoft": "#fef3f2",
+      "warning": "#92400e",
+      "warningSoft": "#fef3c7",
+      "success": "#166534",
+      "successSoft": "#dcfce7"
+    },
+    "dark": {
+      "bgCanvas": "#141311",
+      "bgSurface": "#1d1b18",
+      "bgSurfaceSubtle": "#26231f",
+      "bgSurfaceHover": "#302c27",
+      "textPrimary": "#f3efe8",
+      "textSecondary": "#bcb6aa",
+      "textMuted": "#a39c90",
+      "borderSubtle": "#2f2c26",
+      "borderStrong": "#474139",
+      "accent": "#6ee7b7",
+      "accentHover": "#86efac",
+      "accentInk": "#0c241a",
+      "accentSoft": "#1b3026",
+      "accentSoftInk": "#a7f3d0",
+      "danger": "#f87171",
+      "dangerSoft": "#35191a",
+      "warning": "#fbbf24",
+      "warningSoft": "#332711",
+      "success": "#4ade80",
+      "successSoft": "#142e1f"
+    }
+  }
+}

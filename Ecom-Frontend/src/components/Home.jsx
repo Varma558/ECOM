@@ -51,130 +51,107 @@ const Home = ({ selectedCategory }) => {
 
   if (isError) {
     return (
-      <h2 className="text-center" style={{ padding: "18rem" }}>
-      <img src={unplugged} alt="Error" style={{ width: '100px', height: '100px' }}/>
-      </h2>
+      <div className="editorial-container">
+        <div className="ecom-empty-state">
+          <div className="ecom-empty-icon">
+            <img src={unplugged} alt="Error" style={{ width: "28px", height: "28px" }} />
+          </div>
+          <h2>Unable to load catalog</h2>
+          <p style={{ color: "var(--text-secondary)" }}>
+            Check your connection to the store server and try again.
+          </p>
+          <button
+            type="button"
+            className="ecom-btn ecom-btn-secondary mt-2"
+            onClick={() => refreshData()}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
     );
   }
+
   return (
-    <>
-      <div
-        className="grid"
-        style={{
-          marginTop: "64px",
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
-          gap: "20px",
-          padding: "20px",
-        }}
-      >
-        {filteredProducts.length === 0 ? (
-          <h2
-            className="text-center"
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-            }}
-          >
-            No Products Available
-          </h2>
-        ) : (
-          filteredProducts.map((product) => {
+    <div className="editorial-container">
+      <section className="catalog-header">
+        <div>
+          <h1 className="catalog-title">
+            {selectedCategory ? selectedCategory : "Curated Catalog"}
+          </h1>
+          <p className="catalog-subtitle">
+            Everyday hardware, audio, and lifestyle essentials with live stock
+            verification.
+          </p>
+        </div>
+        <div className="catalog-meta">
+          <span className="ecom-pill ecom-pill-neutral tabular-nums">
+            {filteredProducts.length}{" "}
+            {filteredProducts.length === 1 ? "item" : "items"}
+          </span>
+        </div>
+      </section>
+
+      {filteredProducts.length === 0 ? (
+        <div className="ecom-empty-state">
+          <div className="ecom-empty-icon">
+            <i className="bi bi-box-seam" aria-hidden="true"></i>
+          </div>
+          <h2>No Products Available</h2>
+          <p className="mb-0" style={{ color: "var(--text-secondary)" }}>
+            {selectedCategory
+              ? `No products found in ${selectedCategory}.`
+              : "The catalog is currently empty."}
+          </p>
+        </div>
+      ) : (
+        <div className="catalog-grid">
+          {filteredProducts.map((product) => {
             const { id, brand, name, price, productAvailable, imageUrl } =
               product;
-            const cardStyle = {
-              width: "18rem",
-              height: "12rem",
-              boxShadow: "rgba(0, 0, 0, 0.24) 0px 2px 3px",
-              backgroundColor: productAvailable ? "#fff" : "#ccc",
-            };
             return (
-              <div
-                className="card mb-3"
-                style={{
-                  width: "250px",
-                  height: "360px",
-                  boxShadow: "0 4px 8px rgba(0,0,0,0.1)",
-                  borderRadius: "10px",
-                  overflow: "hidden", 
-                  backgroundColor: productAvailable ? "#fff" : "#ccc",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent:'flex-start',
-                  alignItems:'stretch'
-                }}
+              <article
+                className={`product-card ${!productAvailable ? "is-unavailable" : ""}`}
                 key={id}
               >
-                <Link
-                  to={`/product/${id}`}
-                  style={{ textDecoration: "none", color: "inherit" }}
-                >
-                  <img
-                    src={imageUrl}
-                    alt={name}
-                    style={{
-                      width: "100%",
-                      height: "150px", 
-                      objectFit: "cover",  
-                      padding: "5px",
-                      margin: "0",
-                      borderRadius: "10px 10px 10px 10px", 
-                    }}
-                  />
-                  <div
-                    className="card-body"
-                    style={{
-                      flexGrow: 1,
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      padding: "10px",
-                    }}
-                  >
-                    <div>
-                      <h5
-                        className="card-title"
-                        style={{ margin: "0 0 10px 0", fontSize: "1.2rem" }}
-                      >
-                        {name.toUpperCase()}
-                      </h5>
-                      <i
-                        className="card-brand"
-                        style={{ fontStyle: "italic", fontSize: "0.8rem" }}
-                      >
-                        {"~ " + brand}
-                      </i>
-                    </div>
-                    <hr className="hr-line" style={{ margin: "10px 0" }} />
-                    <div className="home-cart-price">
-                      <h5
-                        className="card-text"
-                        style={{ fontWeight: "600", fontSize: "1.1rem",marginBottom:'5px' }}
-                      >
-                        <i class="bi bi-currency-rupee"></i>
-                        {price}
-                      </h5>
-                    </div>
-                    <button
-                      className="btn-hover color-9"
-                      style={{margin:'10px 25px 0px '  }}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        addToCart(product);
-                      }}
-                      disabled={!productAvailable}
+                <Link to={`/product/${id}`} className="product-card-link">
+                  <div className="product-card-media">
+                    <img src={imageUrl} alt={name} className="product-card-img" />
+                    <span
+                      className={`ecom-pill product-card-badge ${
+                        productAvailable ? "ecom-pill-success" : "ecom-pill-neutral"
+                      }`}
                     >
-                      {productAvailable ? "Add to Cart" : "Out of Stock"}
-                    </button> 
+                      {productAvailable ? "In stock" : "Sold out"}
+                    </span>
+                  </div>
+                  <div className="product-card-body">
+                    <span className="product-card-brand">{brand}</span>
+                    <h2 className="product-card-title">{name.toUpperCase()}</h2>
                   </div>
                 </Link>
-              </div>
+                <div className="product-card-footer">
+                  <span className="product-card-price">
+                    <i className="bi bi-currency-rupee" aria-hidden="true"></i>
+                    {price}
+                  </span>
+                  <button
+                    type="button"
+                    className={`ecom-btn ecom-btn-sm ${
+                      productAvailable ? "ecom-btn-primary" : "ecom-btn-secondary"
+                    }`}
+                    onClick={() => addToCart(product)}
+                    disabled={!productAvailable}
+                  >
+                    {productAvailable ? "Add to Cart" : "Out of Stock"}
+                  </button>
+                </div>
+              </article>
             );
-          })
-        )}
-      </div>
-    </>
+          })}
+        </div>
+      )}
+    </div>
   );
 };
 

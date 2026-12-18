@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import API from "../axios";
 import { useAuth } from "../Context/AuthContext";
+import AppContext from "../Context/Context";
 
 const Navbar = ({ onSelectCategory }) => {
   const { isAuthenticated, isAdmin, user, logout, forbiddenMessage, clearForbiddenMessage } = useAuth();
+  const appCtx = useContext(AppContext);
+  const cartCount = appCtx?.cart?.length || 0;
   const navigate = useNavigate();
 
   const getInitialTheme = () => {
@@ -80,155 +83,186 @@ const Navbar = ({ onSelectCategory }) => {
   ];
 
   return (
-    <>
-      <header>
-        <nav className="navbar navbar-expand-lg fixed-top">
-          <div className="container-fluid">
-            <Link className="navbar-brand" to="/">
-              ECOM
-            </Link>
-            <button
-              className="navbar-toggler"
-              type="button"
-              data-bs-toggle="collapse"
-              data-bs-target="#navbarSupportedContent"
-              aria-controls="navbarSupportedContent"
-              aria-expanded="false"
-              aria-label="Toggle navigation"
-            >
-              <span className="navbar-toggler-icon"></span>
-            </button>
-            <div
-              className="collapse navbar-collapse"
-              id="navbarSupportedContent"
-            >
-              <ul className="navbar-nav me-auto mb-2 mb-lg-0">
-                <li className="nav-item">
-                  <Link className="nav-link active" aria-current="page" to="/">
-                    Home
-                  </Link>
-                </li>
-                {isAdmin && (
-                  <li className="nav-item">
-                    <Link className="nav-link" to="/add_product">
-                      Add Product
-                    </Link>
-                  </li>
-                )}
+    <header className="ecom-header">
+      <nav className="navbar navbar-expand-lg py-0">
+        <div className="editorial-container ecom-navbar">
+          <Link
+            className="ecom-brand"
+            to="/"
+            onClick={() => handleCategorySelect("")}
+          >
+            <span className="ecom-brand-dot" aria-hidden="true"></span>
+            <span>ECOM</span>
+          </Link>
 
-                <li className="nav-item dropdown">
-                  <a
-                    className="nav-link dropdown-toggle"
-                    href="/"
-                    role="button"
-                    data-bs-toggle="dropdown"
-                    aria-expanded="false"
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    Categories
-                  </a>
+          <button
+            className="navbar-toggler ecom-toggler"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent"
+            aria-expanded="false"
+            aria-label="Toggle navigation"
+          >
+            <i className="bi bi-list" aria-hidden="true"></i>
+          </button>
 
-                  <ul className="dropdown-menu">
-                    {categories.map((category) => (
-                      <li key={category}>
-                        <button
-                          className="dropdown-item"
-                          onClick={() => handleCategorySelect(category)}
-                        >
-                          {category}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              </ul>
+          <div
+            className="collapse navbar-collapse justify-content-between gap-3"
+            id="navbarSupportedContent"
+          >
+            <ul className="ecom-nav-list">
+              <li>
+                <Link
+                  className={`ecom-nav-link ${selectedCategory === "" ? "active" : ""}`}
+                  aria-current="page"
+                  to="/"
+                  onClick={() => handleCategorySelect("")}
+                >
+                  Home
+                </Link>
+              </li>
 
-              <div className="d-flex align-items-center gap-2 me-3">
-                {isAuthenticated ? (
-                  <>
-                    <span className="navbar-text small">{user?.email}</span>
+              <li className="dropdown">
+                <a
+                  className="ecom-nav-link dropdown-toggle"
+                  href="/"
+                  role="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                  onClick={(e) => e.preventDefault()}
+                >
+                  {selectedCategory || "Categories"}
+                </a>
+
+                <ul className="dropdown-menu ecom-nav-dropdown">
+                  <li>
                     <button
                       type="button"
-                      className="btn btn-outline-secondary btn-sm"
-                      onClick={handleLogout}
+                      className={`dropdown-item ${selectedCategory === "" ? "is-selected" : ""}`}
+                      onClick={() => handleCategorySelect("")}
                     >
-                      Logout
+                      All Categories
                     </button>
-                  </>
-                ) : (
-                  <>
-                    <Link className="nav-link" to="/login">
-                      Login
-                    </Link>
-                    <Link className="nav-link" to="/register">
-                      Register
-                    </Link>
-                  </>
-                )}
-              </div>
+                  </li>
+                  {categories.map((category) => (
+                    <li key={category}>
+                      <button
+                        type="button"
+                        className={`dropdown-item ${selectedCategory === category ? "is-selected" : ""}`}
+                        onClick={() => handleCategorySelect(category)}
+                      >
+                        {category}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </li>
 
-              <button className="theme-btn" onClick={() => toggleTheme()}>
+              {isAdmin && (
+                <li>
+                  <Link className="ecom-nav-link" to="/add_product">
+                    Add Product
+                  </Link>
+                </li>
+              )}
+            </ul>
+
+            <div className="ecom-search-wrap">
+              <i className="bi bi-search ecom-search-icon" aria-hidden="true"></i>
+              <input
+                className="ecom-search-input"
+                type="search"
+                placeholder="Search"
+                aria-label="Search"
+                value={input}
+                onChange={(e) => handleChange(e.target.value)}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
+              />
+              {showSearchResults && (
+                <ul className="ecom-search-results">
+                  {searchResults.length > 0 ? (
+                    searchResults.map((result) => (
+                      <li key={result.id}>
+                        <Link
+                          to={`/product/${result.id}`}
+                          className="ecom-search-item-link"
+                          onClick={() => setShowSearchResults(false)}
+                        >
+                          <span>{result.name}</span>
+                          <i className="bi bi-arrow-up-right small" aria-hidden="true"></i>
+                        </Link>
+                      </li>
+                    ))
+                  ) : (
+                    noResults && (
+                      <li className="ecom-search-empty">
+                        No matching products found.
+                      </li>
+                    )
+                  )}
+                </ul>
+              )}
+            </div>
+
+            <div className="ecom-nav-actions">
+              {isAuthenticated ? (
+                <>
+                  <span className="ecom-user-pill" title={user?.email}>
+                    <span>{user?.email}</span>
+                    {isAdmin && <span className="ecom-role-tag">Admin</span>}
+                  </span>
+                  <button
+                    type="button"
+                    className="ecom-btn ecom-btn-secondary ecom-btn-sm"
+                    onClick={handleLogout}
+                  >
+                    Logout
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link className="ecom-nav-link" to="/login">
+                    Login
+                  </Link>
+                  <Link className="ecom-btn ecom-btn-primary ecom-btn-sm" to="/register">
+                    Register
+                  </Link>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="ecom-icon-btn"
+                onClick={() => toggleTheme()}
+                aria-label={
+                  theme === "dark-theme"
+                    ? "Switch to light theme"
+                    : "Switch to dark theme"
+                }
+              >
                 {theme === "dark-theme" ? (
-                  <i className="bi bi-moon-fill"></i>
+                  <i className="bi bi-moon-fill" aria-hidden="true"></i>
                 ) : (
-                  <i className="bi bi-sun-fill"></i>
+                  <i className="bi bi-sun-fill" aria-hidden="true"></i>
                 )}
               </button>
-              <div className="d-flex align-items-center cart">
-                <Link to="/cart" className="nav-link text-dark">
-                  <i
-                    className="bi bi-cart me-2"
-                    style={{ display: "flex", alignItems: "center" }}
-                  >
-                    Cart
-                  </i>
-                </Link>
-                <input
-                  className="form-control me-2"
-                  type="search"
-                  placeholder="Search"
-                  aria-label="Search"
-                  value={input}
-                  onChange={(e) => handleChange(e.target.value)}
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setSearchFocused(false)}
-                />
-                {showSearchResults && (
-                  <ul className="list-group">
-                    {searchResults.length > 0 ? (
-                      searchResults.map((result) => (
-                        <li key={result.id} className="list-group-item">
-                          <Link
-                            to={`/product/${result.id}`}
-                            className="search-result-link"
-                            onClick={() => setShowSearchResults(false)}
-                          >
-                            <span>{result.name}</span>
-                          </Link>
-                        </li>
-                      ))
-                    ) : (
-                      noResults && (
-                        <p className="no-results-message">
-                          No Prouduct with such Name
-                        </p>
-                      )
-                    )}
-                  </ul>
+
+              <Link to="/cart" className="ecom-cart-link">
+                <i className="bi bi-bag" aria-hidden="true"></i>
+                <span>Cart</span>
+                {cartCount > 0 && (
+                  <span className="ecom-cart-count">{cartCount}</span>
                 )}
-                <div />
-              </div>
+              </Link>
             </div>
           </div>
-        </nav>
-      </header>
+        </div>
+      </nav>
       {forbiddenMessage && (
-        <div
-          className="alert alert-danger alert-dismissible fade show text-center"
-          role="alert"
-          style={{ marginTop: "64px", marginBottom: 0 }}
-        >
-          {forbiddenMessage}
+        <div className="ecom-alert-bar" role="alert">
+          <span>{forbiddenMessage}</span>
           <button
             type="button"
             className="btn-close"
@@ -237,7 +271,7 @@ const Navbar = ({ onSelectCategory }) => {
           ></button>
         </div>
       )}
-    </>
+    </header>
   );
 };
 

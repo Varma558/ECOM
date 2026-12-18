@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useContext, useEffect } from "react";
 import { useState } from "react";
 import AppContext from "../Context/Context";
@@ -58,113 +58,112 @@ const Product = () => {
   };
   if (!product) {
     return (
-      <h2 className="text-center" style={{ padding: "10rem" }}>
-        Loading...
-      </h2>
+      <div className="editorial-container">
+        <div className="product-detail-card" aria-busy="true">
+          <div className="skeleton-box skeleton-media"></div>
+          <div className="product-detail-info">
+            <div className="skeleton-box" style={{ width: "35%", height: "20px" }}></div>
+            <div className="skeleton-box" style={{ width: "75%", height: "36px" }}></div>
+            <div className="skeleton-box" style={{ width: "30%", height: "28px" }}></div>
+            <div className="skeleton-box" style={{ width: "100%", height: "88px" }}></div>
+          </div>
+        </div>
+      </div>
     );
   }
   return (
-    <>
-      <div className="containers" style={{ display: "flex" }}>
-        <img
-          className="left-column-img"
-          src={imageUrl}
-          alt={product.imageName}
-          style={{ width: "50%", height: "auto" }}
-        />
+    <div className="editorial-container">
+      <Link to="/" className="product-breadcrumb">
+        <i className="bi bi-arrow-left" aria-hidden="true"></i>
+        <span>Back to catalog</span>
+      </Link>
 
-        <div className="right-column" style={{ width: "50%" }}>
-          <div className="product-description">
-            <div style={{display:'flex',justifyContent:'space-between' }}>
-            <span style={{ fontSize: "1.2rem", fontWeight: 'lighter' }}>
-              {product.category}
-            </span>
-            <p className="release-date" style={{ marginBottom: "2rem" }}>
-              
-              <h6>Listed : <span> <i> {new Date(product.releaseDate).toLocaleDateString()}</i></span></h6>
-              {/* <i> {new Date(product.releaseDate).toLocaleDateString()}</i> */}
-            </p>
+      <div className="product-detail-card">
+        <div className="product-gallery-frame">
+          <img
+            className="product-gallery-img"
+            src={imageUrl}
+            alt={product.imageName}
+          />
+        </div>
+
+        <div className="product-detail-info">
+          <div className="product-detail-header">
+            <div className="product-detail-meta-row">
+              <span className="ecom-pill ecom-pill-neutral">
+                {product.category}
+              </span>
+              <span
+                className={`ecom-pill ${
+                  product.productAvailable
+                    ? "ecom-pill-success"
+                    : "ecom-pill-danger"
+                }`}
+              >
+                {product.productAvailable ? "Available" : "Out of Stock"}
+              </span>
             </div>
-            
-           
-            <h1 style={{ fontSize: "2rem", marginBottom: "0.5rem",textTransform: 'capitalize', letterSpacing:'1px' }}>
-              {product.name}
-            </h1>
-            <i style={{ marginBottom: "3rem" }}>{product.brand}</i>
-            <p style={{fontWeight:'bold',fontSize:'1rem',margin:'10px 0px 0px'}}>PRODUCT DESCRIPTION :</p>
-            <p style={{ marginBottom: "1rem" }}>{product.description}</p>
+
+            <span className="product-detail-brand">{product.brand}</span>
+            <h1 className="product-detail-title">{product.name}</h1>
+            <div className="product-detail-price">{"$" + product.price}</div>
           </div>
 
-          <div className="product-price">
-            <span style={{ fontSize: "2rem", fontWeight: "bold" }}>
-              {"$" + product.price}
-            </span>
+          <div>
+            <div className="product-detail-desc-label">Product description</div>
+            <p className="product-detail-desc">{product.description}</p>
+          </div>
+
+          <div className="product-facts-grid">
+            <div>
+              <div className="product-fact-label">Stock Available</div>
+              <div className="product-fact-value">{product.stockQuantity}</div>
+            </div>
+            <div>
+              <div className="product-fact-label">Listed</div>
+              <div className="product-fact-value">
+                {new Date(product.releaseDate).toLocaleDateString()}
+              </div>
+            </div>
+          </div>
+
+          <div className="product-actions-row">
             <button
-              className={`cart-btn ${
-                !product.productAvailable ? "disabled-btn" : ""
-              }`}
+              type="button"
+              className="ecom-btn ecom-btn-primary"
               onClick={handlAddToCart}
               disabled={!product.productAvailable}
-              style={{
-                padding: "1rem 2rem",
-                fontSize: "1rem",
-                backgroundColor: "#007bff",
-                color: "white",
-                border: "none",
-                borderRadius: "5px",
-                cursor: "pointer",
-                marginBottom: "1rem",
-              }}
             >
-              {product.productAvailable ? "Add to cart" : "Out of Stock"}
+              <i className="bi bi-bag-plus" aria-hidden="true"></i>
+              <span>
+                {product.productAvailable ? "Add to cart" : "Out of Stock"}
+              </span>
             </button>
-            <h6 style={{ marginBottom: "1rem" }}>
-              Stock Available :{" "}
-              <i style={{ color: "green", fontWeight: "bold" }}>
-                {product.stockQuantity}
-              </i>
-            </h6>
-          
           </div>
+
           {isAdmin && (
-            <div className="update-button" style={{ display: "flex", gap: "1rem" }}>
+            <div className="product-admin-bar">
               <button
-                className="btn btn-primary"
+                className="ecom-btn ecom-btn-secondary ecom-btn-sm"
                 type="button"
                 onClick={handleEditClick}
-                style={{
-                  padding: "1rem 2rem",
-                  fontSize: "1rem",
-                  backgroundColor: "#007bff",
-                  color: "white",
-                  border: "none",
-                  borderRadius: "5px",
-                  cursor: "pointer",
-                }}
               >
-                Update
+                <i className="bi bi-pencil" aria-hidden="true"></i>
+                <span>Update</span>
               </button>
               <button
-                className="btn btn-primary"
+                className="ecom-btn ecom-btn-danger ecom-btn-sm"
                 type="button"
                 onClick={deleteProduct}
-                style={{
-                  padding: "1rem 2rem",
-                  fontSize: "1rem",
-                  backgroundColor: "#dc3545",
-                  color: "white",
-                  border: "none",
-                  borderRadius: "5px",
-                  cursor: "pointer",
-                }}
               >
-                Delete
+                <i className="bi bi-trash3" aria-hidden="true"></i>
+                <span>Delete</span>
               </button>
             </div>
           )}
         </div>
       </div>
-    </>
+    </div>
   );
 };
 

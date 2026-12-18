@@ -27,33 +27,35 @@ function App() {
       <BrowserRouter>
         <AuthProvider>
           <Navbar onSelectCategory={handleCategorySelect} />
-          <Routes>
-            <Route
-              path="/"
-              element={<Home selectedCategory={selectedCategory} />}
-            />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            <Route
-              path="/add_product"
-              element={
-                <ProtectedRoute requireAdmin>
-                  <AddProduct />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="/product" element={<Product />} />
-            <Route path="product/:id" element={<Product />} />
-            <Route path="/cart" element={<Cart />} />
-            <Route
-              path="/product/update/:id"
-              element={
-                <ProtectedRoute requireAdmin>
-                  <UpdateProduct />
-                </ProtectedRoute>
-              }
-            />
-          </Routes>
+          <main className="store-main">
+            <Routes>
+              <Route
+                path="/"
+                element={<Home selectedCategory={selectedCategory} />}
+              />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route
+                path="/add_product"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <AddProduct />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/product" element={<Product />} />
+              <Route path="product/:id" element={<Product />} />
+              <Route path="/cart" element={<Cart />} />
+              <Route
+                path="/product/update/:id"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <UpdateProduct />
+                  </ProtectedRoute>
+                }
+              />
+            </Routes>
+          </main>
         </AuthProvider>
       </BrowserRouter>
     </AppProvider>
