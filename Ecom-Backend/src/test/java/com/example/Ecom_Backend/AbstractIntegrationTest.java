@@ -24,6 +24,9 @@ public abstract class AbstractIntegrationTest {
 
     @DynamicPropertySource
     static void registerTestProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", MYSQL_CONTAINER::getJdbcUrl);
+        registry.add("spring.datasource.username", MYSQL_CONTAINER::getUsername);
+        registry.add("spring.datasource.password", MYSQL_CONTAINER::getPassword);
         registry.add("jwt.secret", () -> TEST_JWT_SECRET);
         registry.add("jwt.expiration-seconds", () -> "3600");
         registry.add("app.admin.email", () -> TEST_ADMIN_EMAIL);

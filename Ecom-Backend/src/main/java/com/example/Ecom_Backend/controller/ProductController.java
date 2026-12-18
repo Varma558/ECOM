@@ -17,7 +17,6 @@ import java.util.List;
 
 
 @RestController
-@CrossOrigin
 @RequestMapping("/api")
 public class ProductController {
     @Autowired
@@ -41,15 +40,10 @@ public class ProductController {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
     }
     @PostMapping("/product")
-    public ResponseEntity<?> addProduct(@RequestPart Product product,
-                                        @RequestPart MultipartFile imageFile){
-        try {
-            Product Prd = service.addProduct(product, imageFile);
-            return new ResponseEntity<>(Prd, HttpStatus.CREATED);
-        }
-        catch (Exception e ){
-            return new ResponseEntity<>(e.getMessage(),HttpStatus.INTERNAL_SERVER_ERROR);
-        }
+    public ResponseEntity<Product> addProduct(@RequestPart Product product,
+                                              @RequestPart MultipartFile imageFile) throws IOException {
+        Product saved = service.addProduct(product, imageFile);
+        return new ResponseEntity<>(saved, HttpStatus.CREATED);
     }
     @GetMapping("/product/{productId}/image")
     public ResponseEntity<byte[]> getImageByProductId(@PathVariable int productId) {
