@@ -16,17 +16,21 @@ public interface ProductRepo extends JpaRepository<Product, Integer> {
 
     interface ProductCheckoutInfo {
         Integer getId();
+
         String getName();
+
         BigDecimal getPrice();
+
         Boolean getProductAvailable();
+
         Integer getStockQuantity();
     }
 
     @Query("SELECT p FROM Product p WHERE " +
-           "LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
-           "LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
-           "LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
-           "LOWER(p.category) LIKE LOWER(CONCAT('%', :keyword, '%'))")
+            "LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+            "LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+            "LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+            "LOWER(p.category) LIKE LOWER(CONCAT('%', :keyword, '%'))")
     List<Product> searchProducts(@Param("keyword") String keyword);
 
     @Query("""
@@ -44,8 +48,8 @@ public interface ProductRepo extends JpaRepository<Product, Integer> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE Product p
-            SET p.stockQuantity = p.stockQuantity - :qty,
-                p.productAvailable = CASE WHEN (p.stockQuantity - :qty) > 0 THEN true ELSE false END
+            SET p.productAvailable = CASE WHEN (p.stockQuantity - :qty) > 0 THEN true ELSE false END,
+                p.stockQuantity = p.stockQuantity - :qty
             WHERE p.id = :id
               AND p.productAvailable = true
               AND p.stockQuantity >= :qty

@@ -268,6 +268,33 @@ class CheckoutIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void stock5Checkout3KeepsAvailableTrueAndStock5Checkout5SetsUnavailable() throws Exception {
+        String userToken = registerOrLoginUser("buyer11@example.com", "Password123!");
+        Product partial = createProduct("Partial Stock Item", "100.00", 5);
+        Product exact = createProduct("Exact Stock Item", "100.00", 5);
+
+        mockMvc.perform(post("/api/checkout")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"productId\":" + partial.getId() + ",\"quantity\":3}]"))
+                .andExpect(status().isOk());
+
+        Product afterPartial = productRepo.findById(partial.getId()).orElseThrow();
+        assertThat(afterPartial.getStockQuantity()).isEqualTo(2);
+        assertThat(afterPartial.getProductAvailable()).isTrue();
+
+        mockMvc.perform(post("/api/checkout")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"productId\":" + exact.getId() + ",\"quantity\":5}]"))
+                .andExpect(status().isOk());
+
+        Product afterExact = productRepo.findById(exact.getId()).orElseThrow();
+        assertThat(afterExact.getStockQuantity()).isEqualTo(0);
+        assertThat(afterExact.getProductAvailable()).isFalse();
+    }
+
+    @Test
     void unavailableProductReturns409AndDoesNotChangeStock() throws Exception {
         String userToken = registerOrLoginUser("buyer8@example.com", "Password123!");
         Product unavailable = createProduct("Discontinued Item", "75.00", 5);
