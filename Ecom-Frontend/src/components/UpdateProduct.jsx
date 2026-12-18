@@ -39,12 +39,6 @@ const UpdateProduct = () => {
     fetchProduct();
   }, [id]);
 
-  useEffect(() => {
-    console.log("image Updated", image);
-  }, [image]);
-
-
-
   const converUrlToFile = async(blobData, fileName) => {
     const file = new File([blobData], fileName, { type: blobData.type });
     return file;
@@ -52,17 +46,13 @@ const UpdateProduct = () => {
  
   const handleSubmit = async(e) => {
     e.preventDefault();
-    console.log("images", image)
-    console.log("productsdfsfsf", updateProduct)
     const updatedProduct = new FormData();
     updatedProduct.append("imageFile", image);
     updatedProduct.append(
       "product",
       new Blob([JSON.stringify(updateProduct)], { type: "application/json" })
     );
-  
 
-  console.log("formData : ", updatedProduct)
     API
       .put(`/product/${id}`, updatedProduct, {
         headers: {
