@@ -1,44 +1,59 @@
 import React from 'react';
-import { Modal, Button } from 'react-bootstrap';
+import { Modal } from 'react-bootstrap';
 
 const CheckoutPopup = ({ show, handleClose, cartItems, totalPrice, handleCheckout, error }) => {
   return (
     <div className="checkoutPopup">
-      <Modal show={show} onHide={handleClose}>
+      <Modal show={show} onHide={handleClose} centered className="ecom-modal">
         <Modal.Header closeButton>
-          <Modal.Title>Checkout</Modal.Title>
+          <Modal.Title className="fw-bold">Order summary</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           {error && (
-            <div className="alert alert-danger" role="alert">
+            <div className="ecom-banner ecom-banner-danger" role="alert">
               {error}
             </div>
           )}
           <div className="checkout-items">
             {cartItems.map((item) => (
-              <div key={item.id} className="checkout-item" style={{ display: 'flex', marginBottom: '10px' }}>
-                <img src={item.imageUrl} alt={item.name} className="cart-item-image" style={{ width: '150px', marginRight: '10px' }} />
-                <div>
-                  <b><p>{item.name}</p></b>
-                  <p>Quantity: {item.quantity}</p>
-                  <p>Price: ${item.price * item.quantity}</p>
+              <div key={item.id} className="checkout-item-row">
+                <img
+                  src={item.imageUrl}
+                  alt={item.name}
+                  className="checkout-item-thumb"
+                />
+                <div className="flex-grow-1">
+                  <div className="fw-semibold">{item.name}</div>
+                  <div className="small" style={{ color: "var(--text-secondary)" }}>
+                    Qty {item.quantity}
+                  </div>
+                </div>
+                <div className="fw-semibold tabular-nums">
+                  ${item.price * item.quantity}
                 </div>
               </div>
             ))}
-            <div>
-              <h5 style={{ color: 'black', display: 'flex', justifyContent: 'center', fontSize: '1.3rem', fontWeight: 'bold' }}>
-                Total: ${totalPrice}
-              </h5>
+            <div className="cart-summary-row cart-summary-total">
+              <span>Total</span>
+              <span className="tabular-nums">${totalPrice}</span>
             </div>
           </div>
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="secondary" onClick={handleClose}>
+          <button
+            type="button"
+            className="ecom-btn ecom-btn-secondary"
+            onClick={handleClose}
+          >
             Close
-          </Button>
-          <Button variant="primary" onClick={handleCheckout}>
+          </button>
+          <button
+            type="button"
+            className="ecom-btn ecom-btn-primary"
+            onClick={handleCheckout}
+          >
             Confirm Purchase
-          </Button>
+          </button>
         </Modal.Footer>
       </Modal>
     </div>

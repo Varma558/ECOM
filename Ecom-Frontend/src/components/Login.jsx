@@ -42,47 +42,61 @@ const Login = () => {
   };
 
   return (
-    <div className="container" style={{ marginTop: "6rem", maxWidth: "460px" }}>
-      <h2 className="mb-4">Login</h2>
-      {error && (
-        <div className="alert alert-danger" role="alert">
-          {error}
-        </div>
-      )}
-      <form noValidate onSubmit={handleSubmit}>
-        <div className="mb-3">
-          <label htmlFor="login-email" className="form-label">
-            Email
-          </label>
-          <input
-            id="login-email"
-            type="email"
-            className="form-control"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-          />
-        </div>
-        <div className="mb-3">
-          <label htmlFor="login-password" className="form-label">
-            Password
-          </label>
-          <input
-            id="login-password"
-            type="password"
-            className="form-control"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Enter password"
-          />
-        </div>
-        <button type="submit" className="btn btn-primary w-100" disabled={submitting}>
-          {submitting ? "Signing in..." : "Login"}
-        </button>
-      </form>
-      <p className="mt-3">
-        Don&apos;t have an account? <Link to="/register">Register</Link>
-      </p>
+    <div className="editorial-container form-page-wrap">
+      <div className="form-card form-card-auth">
+        <h2 className="form-card-title">Welcome back</h2>
+        <p className="form-card-subtitle">
+          Sign in to manage your bag and complete checkout.
+        </p>
+        {error && (
+          <div className="ecom-banner ecom-banner-danger" role="alert">
+            {error}
+          </div>
+        )}
+        <form noValidate onSubmit={handleSubmit}>
+          <div className="mb-3">
+            <label htmlFor="login-email" className="ecom-label">
+              Email
+            </label>
+            <input
+              id="login-email"
+              type="email"
+              className="ecom-input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              autoComplete="email"
+            />
+          </div>
+          <div className="mb-4">
+            <label htmlFor="login-password" className="ecom-label">
+              Password
+            </label>
+            <input
+              id="login-password"
+              type="password"
+              className="ecom-input"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter password"
+              autoComplete="current-password"
+            />
+          </div>
+          <button
+            type="submit"
+            className="ecom-btn ecom-btn-primary w-100"
+            disabled={submitting}
+          >
+            {submitting ? "Signing in..." : "Login"}
+          </button>
+        </form>
+        <p className="mt-4 mb-0 text-center small" style={{ color: "var(--text-secondary)" }}>
+          Don&apos;t have an account?{" "}
+          <Link to="/register" className="form-footer-link">
+            Register
+          </Link>
+        </p>
+      </div>
     </div>
   );
 };

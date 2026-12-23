@@ -85,17 +85,22 @@ const UpdateProduct = () => {
   
 
   return (
-    <div className="update-product-container" >
-      <div className="center-container"style={{marginTop:"7rem"}}>
-        <h1>Update Product</h1>
-        <form className="row g-3 pt-1" onSubmit={handleSubmit}>
+    <div className="editorial-container form-page-wrap">
+      <div className="form-card form-card-wide">
+        <h1 className="form-card-title">Update Product</h1>
+        <p className="form-card-subtitle">
+          Adjust catalog details, inventory count, or replace the product photo.
+        </p>
+
+        <form className="row g-3" onSubmit={handleSubmit}>
           <div className="col-md-6">
-            <label className="form-label">
-              <h6>Name</h6>
+            <label htmlFor="update-name" className="ecom-label">
+              Name
             </label>
             <input
+              id="update-name"
               type="text"
-              className="form-control"
+              className="ecom-input"
               placeholder={product.name}
               value={updateProduct.name}
               onChange={handleChange}
@@ -103,13 +108,13 @@ const UpdateProduct = () => {
             />
           </div>
           <div className="col-md-6">
-            <label className="form-label">
-              <h6>Brand</h6>
+            <label htmlFor="brand" className="ecom-label">
+              Brand
             </label>
             <input
               type="text"
               name="brand"
-              className="form-control"
+              className="ecom-input"
               placeholder={product.brand}
               value={updateProduct.brand}
               onChange={handleChange}
@@ -117,12 +122,11 @@ const UpdateProduct = () => {
             />
           </div>
           <div className="col-12">
-            <label className="form-label">
-              <h6>Description</h6>
+            <label htmlFor="description" className="ecom-label">
+              Description
             </label>
-            <input
-              type="text"
-              className="form-control"
+            <textarea
+              className="ecom-textarea"
               placeholder={product.description}
               name="description"
               onChange={handleChange}
@@ -130,13 +134,13 @@ const UpdateProduct = () => {
               id="description"
             />
           </div>
-          <div className="col-5">
-            <label className="form-label">
-              <h6>Price</h6>
+          <div className="col-md-6">
+            <label htmlFor="price" className="ecom-label">
+              Price
             </label>
             <input
               type="number"
-              className="form-control"
+              className="ecom-input"
               onChange={handleChange}
               value={updateProduct.price}
               placeholder={product.price}
@@ -145,11 +149,11 @@ const UpdateProduct = () => {
             />
           </div>
           <div className="col-md-6">
-            <label className="form-label">
-              <h6>Category</h6>
+            <label htmlFor="category" className="ecom-label">
+              Category
             </label>
             <select
-              className="form-select"
+              className="ecom-select"
               value={updateProduct.category}
               onChange={handleChange}
               name="category"
@@ -166,12 +170,12 @@ const UpdateProduct = () => {
           </div>
 
           <div className="col-md-4">
-            <label className="form-label">
-              <h6>Stock Quantity</h6>
+            <label htmlFor="stockQuantity" className="ecom-label">
+              Stock Quantity
             </label>
             <input
               type="number"
-              className="form-control"
+              className="ecom-input"
               onChange={handleChange}
               placeholder={product.stockQuantity}
               value={updateProduct.stockQuantity}
@@ -180,22 +184,18 @@ const UpdateProduct = () => {
             />
           </div>
           <div className="col-md-8">
-            <label className="form-label">
-              <h6>Image</h6>
+            <label htmlFor="imageUrl" className="ecom-label">
+              Image
             </label>
-            <img
-              src={image ? URL.createObjectURL(image) : "Image unavailable"}
-              alt={product.imageName}
-              style={{
-                width: "100%",
-                height: "180px",
-                objectFit: "cover",
-                padding: "5px",
-                margin: "0",
-              }}
-            />
+            {image && (
+              <img
+                src={URL.createObjectURL(image)}
+                alt={product.imageName}
+                className="ecom-upload-preview"
+              />
+            )}
             <input
-              className="form-control"
+              className="ecom-input"
               type="file"
               onChange={handleImageChange}
               placeholder="Upload image"
@@ -204,9 +204,8 @@ const UpdateProduct = () => {
             />
           </div>
           <div className="col-12">
-            <div className="form-check">
+            <label className="ecom-check" htmlFor="gridCheck">
               <input
-                className="form-check-input"
                 type="checkbox"
                 name="productAvailable"
                 id="gridCheck"
@@ -215,12 +214,12 @@ const UpdateProduct = () => {
                   setUpdateProduct({ ...updateProduct, productAvailable: e.target.checked })
                 }
               />
-              <label className="form-check-label">Product Available</label>
-            </div>
+              <span>Product Available</span>
+            </label>
           </div>
 
-          <div className="col-12">
-            <button type="submit" className="btn btn-primary">
+          <div className="col-12 pt-2">
+            <button type="submit" className="ecom-btn ecom-btn-primary">
               Submit
             </button>
           </div>
