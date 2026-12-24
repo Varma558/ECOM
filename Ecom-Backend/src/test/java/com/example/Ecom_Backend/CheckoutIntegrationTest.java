@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -31,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(KeycloakTestJwtConfig.class)
 class CheckoutIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
@@ -78,21 +80,8 @@ class CheckoutIntegrationTest extends AbstractIntegrationTest {
         return saved;
     }
 
-    private String registerOrLoginUser(String email, String password) throws Exception {
-        String body = "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}";
-        MvcResult reg = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andReturn();
-        if (reg.getResponse().getStatus() == 201) {
-            return JsonPath.read(reg.getResponse().getContentAsString(), "$.token");
-        }
-        MvcResult login = mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
-                .andReturn();
-        return JsonPath.read(login.getResponse().getContentAsString(), "$.token");
+    private String registerOrLoginUser(String email, String password) {
+        return KeycloakTestTokens.userToken(email);
     }
 
     @Test

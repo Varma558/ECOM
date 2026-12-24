@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(KeycloakTestJwtConfig.class)
 class MultipartLimitIntegrationTest extends AbstractIntegrationTest {
 
     @LocalServerPort
@@ -46,16 +48,8 @@ class MultipartLimitIntegrationTest extends AbstractIntegrationTest {
         createdProductIds.clear();
     }
 
-    private String loginAsAdmin() throws Exception {
-        String body = "{\"email\":\"" + TEST_ADMIN_EMAIL + "\",\"password\":\"" + TEST_ADMIN_PASSWORD + "\"}";
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + port + "/api/auth/login"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-        assertThat(response.statusCode()).isEqualTo(200);
-        return JsonPath.read(response.body(), "$.token");
+    private String loginAsAdmin() {
+        return KeycloakTestTokens.adminToken();
     }
 
     private HttpResponse<String> uploadProduct(String token, byte[] imageBytes) throws Exception {
