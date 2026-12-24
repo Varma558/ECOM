@@ -128,6 +128,11 @@ Template: [`Ecom-Backend/.env.example`](Ecom-Backend/.env.example).
 | `ADMIN_EMAIL` | No | `""` | Email for initial startup admin user |
 | `ADMIN_PASSWORD` | No | `""` | Password for initial startup admin user |
 | `FRONTEND_ORIGIN` | No | `http://localhost:5173` | Single origin allowed by backend CORS |
+| `KEYCLOAK_DB_URL` | Yes | — | JDBC URL for Keycloak schema inside Docker (`jdbc:mysql://mysql-db:3306/keycloak?allowPublicKeyRetrieval=true&useSSL=false`) |
+| `KEYCLOAK_DB_USERNAME` | Yes | — | Dedicated MySQL username for Keycloak (`keycloak`) |
+| `KEYCLOAK_DB_PASSWORD` | Yes | — | Password for the `keycloak` MySQL user |
+| `KEYCLOAK_ADMIN` | Yes | — | Initial Keycloak Admin Console bootstrap username |
+| `KEYCLOAK_ADMIN_PASSWORD` | Yes | — | Initial Keycloak Admin Console bootstrap password |
 
 ### How the Admin Account Is Created
 - Public registration (`POST /api/auth/register`) always creates a `USER` account and ignores any `role` field sent by the client.
@@ -149,11 +154,46 @@ Copy-Item .env.example .env
 ```
 Edit `Ecom-Backend\.env` and set your own `DB_PASSWORD`, a `JWT_SECRET` of at least 32 characters, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
 
-### 2. Start MySQL (Docker Compose)
+### 2. Initialize the Keycloak Database (One-Time Setup) & Start MySQL + Keycloak
+Because existing MySQL volumes skip `/docker-entrypoint-initdb.d`, run the one-time SQL script [init-keycloak-db.sql](Ecom-Backend/keycloak/init-keycloak-db.sql) against the running `springboot-mysql` container first (without removing the `mysql_data` volume).
+
 From `Ecom-Backend/`:
+```powershell
+docker compose up -d mysql-db
+```
+
+Load `.env` and apply `keycloak/init-keycloak-db.sql` with your `KEYCLOAK_DB_PASSWORD`:
+```powershell
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^\s*([^#][^=]+)=(.*)$') {
+        [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
+    }
+}
+(Get-Content keycloak/init-keycloak-db.sql -Raw).Replace('REPLACE_WITH_KEYCLOAK_DB_PASSWORD', $env:KEYCLOAK_DB_PASSWORD) | docker exec -i springboot-mysql mysql -u root "-p$env:DB_PASSWORD"
+```
+
+*(macOS / Linux bash:)*
+```bash
+set -a && source .env && set +a
+sed "s/REPLACE_WITH_KEYCLOAK_DB_PASSWORD/${KEYCLOAK_DB_PASSWORD}/g" keycloak/init-keycloak-db.sql | docker exec -i springboot-mysql mysql -u root -p"$DB_PASSWORD"
+```
+
+Now start Keycloak alongside MySQL (imports `ecom-realm.json` automatically on port `8081`):
 ```powershell
 docker compose up -d
 ```
+
+Verify that the `ecom` realm OIDC discovery document responds:
+```powershell
+Invoke-RestMethod http://localhost:8081/realms/ecom/.well-known/openid-configuration
+```
+
+### Creating the Application Admin User in Keycloak
+1. Open the Keycloak Admin Console at `http://localhost:8081` and sign in with `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`.
+2. Switch the top-left realm selector from `master` to **`ecom`**.
+3. Go to **Users** -> **Add user**, enter the admin's email (`Email verified` enabled), and click **Create**.
+4. Open the **Credentials** tab -> **Set password**, enter a password (uncheck **Temporary** if you do not want a reset prompt on first sign-in), and save.
+5. Open the **Role mapping** tab -> **Assign role** -> filter by realm roles, select **`ADMIN`**, and click **Assign**.
 
 ### 3. Load `.env` and Run the Backend
 **Windows (PowerShell):**
