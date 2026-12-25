@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { useContext } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { StrictMode, useContext } from 'react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axios, { AxiosError } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,28 +9,59 @@ import API from '../axios';
 import App from '../App';
 import AppContext, { AppProvider } from '../Context/Context';
 
-function createJwt(payload) {
-  const encode = (obj) =>
-    Buffer.from(JSON.stringify(obj)).toString('base64url');
-  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.fake-signature`;
+const keycloakState = vi.hoisted(() => ({
+  authenticated: false,
+  token: null,
+  tokenParsed: null,
+  init: vi.fn(),
+  login: vi.fn(),
+  logout: vi.fn(),
+  updateToken: vi.fn(),
+}));
+
+const KeycloakConstructorMock = vi.hoisted(() => vi.fn(() => keycloakState));
+
+vi.mock('keycloak-js', () => ({
+  default: KeycloakConstructorMock,
+}));
+
+function createKeycloakJwt(payload) {
+  const encode = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  return `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode(payload)}.fake-signature`;
 }
 
-function futureToken(role = 'USER', email = 'user@example.com') {
-  return createJwt({
-    sub: email,
-    role,
-    iat: Math.floor(Date.now() / 1000) - 60,
-    exp: Math.floor(Date.now() / 1000) + 3600,
-  });
+function buildTokenParsed({
+  sub = 'kc-user-1',
+  email = 'user@example.com',
+  name = 'Alice Buyer',
+  roles = ['USER'],
+} = {}) {
+  return {
+    sub,
+    email,
+    name,
+    preferred_username: email,
+    realm_access: { roles },
+    iat: Math.floor(Date.now() / 1000) - 30,
+    exp: Math.floor(Date.now() / 1000) + 300,
+  };
 }
 
-function expiredToken(role = 'USER', email = 'user@example.com') {
-  return createJwt({
-    sub: email,
-    role,
-    iat: Math.floor(Date.now() / 1000) - 7200,
-    exp: Math.floor(Date.now() / 1000) - 3600,
-  });
+function signInMockKeycloak(opts = {}) {
+  const parsed = buildTokenParsed(opts);
+  const token = createKeycloakJwt(parsed);
+  keycloakState.authenticated = true;
+  keycloakState.token = token;
+  keycloakState.tokenParsed = parsed;
+  keycloakState.init.mockResolvedValue(true);
+  return { token, parsed };
+}
+
+function signOutMockKeycloak() {
+  keycloakState.authenticated = false;
+  keycloakState.token = null;
+  keycloakState.tokenParsed = null;
+  keycloakState.init.mockResolvedValue(false);
 }
 
 function makeAxiosError(status, data, config) {
@@ -72,12 +103,31 @@ function collectJsxFiles(dir) {
   return results;
 }
 
-describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
+describe('Phase 4 Frontend Keycloak Auth, Authorization & Checkout', () => {
   let adapterMock;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     window.history.pushState({}, '', '/');
     localStorage.clear();
+    sessionStorage.clear();
+
+    signOutMockKeycloak();
+    keycloakState.init.mockReset();
+    keycloakState.init.mockResolvedValue(false);
+    keycloakState.login.mockReset();
+    keycloakState.logout.mockReset();
+    keycloakState.updateToken.mockReset();
+    keycloakState.updateToken.mockResolvedValue(false);
+    KeycloakConstructorMock.mockClear();
+
+    // Reset singleton init state across tests when src/keycloak.js exists
+    const keycloakModules = import.meta.glob('../keycloak.js');
+    if (keycloakModules['../keycloak.js']) {
+      const kcModule = await keycloakModules['../keycloak.js']();
+      if (typeof kcModule.__resetKeycloakForTests === 'function') {
+        kcModule.__resetKeycloakForTests();
+      }
+    }
 
     adapterMock = vi.fn(async (config) => {
       const url = config.url || '';
@@ -92,12 +142,14 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
       if (method === 'get' && url.match(/^\/product\/\d+$/)) {
         return { status: 200, data: sampleProducts[0], headers: {}, config };
       }
-      if (method === 'post' && url === '/auth/login') {
+      if (method === 'get' && url === '/me') {
         return {
           status: 200,
           data: {
-            token: futureToken('USER', 'user@example.com'),
-            user: { id: 2, email: 'user@example.com', role: 'USER' },
+            id: 10,
+            sub: keycloakState.tokenParsed?.sub || 'kc-user-1',
+            email: keycloakState.tokenParsed?.email || 'user@example.com',
+            displayName: keycloakState.tokenParsed?.name || 'Alice Buyer',
           },
           headers: {},
           config,
@@ -138,43 +190,134 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     }
   });
 
-  it('attaches Authorization Bearer token to shared API requests when signed in and omits for guests', async () => {
-    await API.get('/products');
-    const guestCallConfig = adapterMock.mock.calls.at(-1)[0];
-    const guestAuth =
-      guestCallConfig.headers?.get?.('Authorization') ?? guestCallConfig.headers?.Authorization;
-    expect(guestAuth).toBeUndefined();
+  it('initializes keycloak-js once under StrictMode with S256 check-sso and shows loading without Login flash', async () => {
+    let resolveInit;
+    keycloakState.init.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveInit = resolve;
+        })
+    );
 
-    const token = futureToken('USER');
-    localStorage.setItem('token', token);
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
 
-    await API.get('/products');
-    const authCallConfig = adapterMock.mock.calls.at(-1)[0];
-    const authHeader =
-      authCallConfig.headers?.get?.('Authorization') ?? authCallConfig.headers?.Authorization;
-    expect(authHeader).toBe(`Bearer ${token}`);
+    expect(keycloakState.init).toHaveBeenCalledTimes(1);
+    expect(keycloakState.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onLoad: 'check-sso',
+        pkceMethod: 'S256',
+        checkLoginIframe: false,
+      })
+    );
+    expect(screen.queryByRole('button', { name: /login/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /login/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveInit(false);
+    });
+
+    expect(await screen.findByRole('button', { name: /login/i })).toBeInTheDocument();
+    expect(keycloakState.login).not.toHaveBeenCalled();
   });
 
-  it('checks token expiry on load, clears expired token, and logs user out', async () => {
-    localStorage.setItem('token', expiredToken('USER'));
-    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
+  it('starts Keycloak login when clicking the Login button', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const loginBtn = await screen.findByRole('button', { name: /^login$/i });
+    await user.click(loginBtn);
+
+    expect(keycloakState.login).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls GET /api/me once after login, shows user name and Logout, and never stores tokens in Web Storage', async () => {
+    signInMockKeycloak({
+      sub: 'kc-alice-sub',
+      email: 'alice@example.com',
+      name: 'Alice Buyer',
+      roles: ['USER'],
+    });
+
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+
+    expect(await screen.findByText('Alice Buyer')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /logout/i })).toBeInTheDocument();
+
+    const meCalls = adapterMock.mock.calls.filter(
+      ([cfg]) => cfg.url === '/me' && cfg.method === 'get'
+    );
+    expect(meCalls).toHaveLength(1);
+
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('user')).toBeNull();
+    expect(sessionStorage.getItem('token')).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('logs out via Keycloak redirecting to home page and keeps cart items', async () => {
+    const user = userEvent.setup();
+    signInMockKeycloak();
+    localStorage.setItem('cart', JSON.stringify([{ ...sampleProducts[0], quantity: 1 }]));
 
     render(<App />);
 
-    await waitFor(() => {
-      expect(localStorage.getItem('token')).toBeNull();
-    });
-    expect(screen.getByRole('link', { name: /login/i })).toBeInTheDocument();
+    const logoutBtn = await screen.findByRole('button', { name: /logout/i });
+    await user.click(logoutBtn);
+
+    expect(keycloakState.logout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        redirectUri: `${window.location.origin}/`,
+      })
+    );
+    expect(JSON.parse(localStorage.getItem('cart'))).toHaveLength(1);
   });
 
-  it('logs out and redirects to /login when API returns 401', async () => {
-    const token = futureToken('USER');
-    localStorage.setItem('token', token);
-    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
+  it('refreshes token via updateToken before requests and attaches Bearer header', async () => {
+    const { token: initialToken } = signInMockKeycloak();
+    const refreshedParsed = buildTokenParsed({ sub: 'kc-user-1', name: 'Alice Buyer' });
+    const refreshedToken = createKeycloakJwt(refreshedParsed);
+
+    keycloakState.updateToken.mockImplementation(async () => {
+      keycloakState.token = refreshedToken;
+      keycloakState.tokenParsed = refreshedParsed;
+      return true;
+    });
+
+    render(<App />);
+    await screen.findByText('Alice Buyer');
+
+    adapterMock.mockClear();
+    keycloakState.updateToken.mockClear();
+
+    await API.get('/products');
+
+    expect(keycloakState.updateToken).toHaveBeenCalledTimes(1);
+    const callConfig = adapterMock.mock.calls.at(-1)[0];
+    const authHeader =
+      callConfig.headers?.get?.('Authorization') ?? callConfig.headers?.Authorization;
+    expect(authHeader).toBe(`Bearer ${refreshedToken}`);
+    expect(authHeader).not.toBe(`Bearer ${initialToken}`);
+  });
+
+  it('triggers Keycloak login on 401 when token was not just refreshed', async () => {
+    signInMockKeycloak();
+    keycloakState.updateToken.mockResolvedValue(false);
 
     adapterMock.mockImplementation(async (config) => {
-      if (config.url === '/auth/me') {
+      if (config.url === '/checkout' && config.method === 'post') {
         return Promise.reject(makeAxiosError(401, { message: 'Authentication is required' }, config));
+      }
+      if (config.url === '/me') {
+        return { status: 200, data: { id: 10, sub: 'kc-user-1', email: 'user@example.com', displayName: 'Alice Buyer' }, headers: {}, config };
       }
       if (config.url === '/products') {
         return { status: 200, data: sampleProducts, headers: {}, config };
@@ -182,25 +325,63 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
       return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
     });
 
-    window.history.pushState({}, '', '/cart');
     render(<App />);
+    await screen.findByText('Alice Buyer');
 
-    await expect(API.get('/auth/me')).rejects.toThrow();
+    await expect(API.post('/checkout', [])).rejects.toThrow();
 
     await waitFor(() => {
-      expect(localStorage.getItem('token')).toBeNull();
-      expect(window.location.pathname).toBe('/login');
+      expect(keycloakState.login).toHaveBeenCalledTimes(1);
     });
   });
 
+  it('shows session-problem banner with login button instead of auto-redirecting if 401 occurs right after refresh', async () => {
+    const user = userEvent.setup();
+    signInMockKeycloak();
+    const refreshedToken = createKeycloakJwt(buildTokenParsed());
+    keycloakState.updateToken.mockImplementation(async () => {
+      keycloakState.token = refreshedToken;
+      return true;
+    });
+
+    adapterMock.mockImplementation(async (config) => {
+      if (config.url === '/checkout' && config.method === 'post') {
+        return Promise.reject(makeAxiosError(401, { message: 'Invalid token' }, config));
+      }
+      if (config.url === '/me') {
+        return { status: 200, data: { id: 10, sub: 'kc-user-1', email: 'user@example.com', displayName: 'Alice Buyer' }, headers: {}, config };
+      }
+      if (config.url === '/products') {
+        return { status: 200, data: sampleProducts, headers: {}, config };
+      }
+      return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
+    });
+
+    render(<App />);
+    await screen.findByText('Alice Buyer');
+
+    await expect(API.post('/checkout', [])).rejects.toThrow();
+
+    expect(
+      await screen.findByText(/session problem, please log in again/i)
+    ).toBeInTheDocument();
+    expect(keycloakState.login).not.toHaveBeenCalled();
+
+    const retryLoginBtn = screen.getByRole('button', { name: /log in again/i });
+    await user.click(retryLoginBtn);
+    expect(keycloakState.login).toHaveBeenCalledTimes(1);
+  });
+
   it('surfaces "Not allowed" when backend returns 403', async () => {
-    localStorage.setItem('token', futureToken('USER'));
-    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
+    signInMockKeycloak();
 
     adapterMock.mockImplementation(async (config) => {
       if (config.url === '/product' && config.method === 'post') {
         return Promise.reject(makeAxiosError(403, { message: 'Access denied' }, config));
       }
+      if (config.url === '/me') {
+        return { status: 200, data: { id: 10, sub: 'kc-user-1', email: 'user@example.com', displayName: 'Alice Buyer' }, headers: {}, config };
+      }
       if (config.url === '/products') {
         return { status: 200, data: sampleProducts, headers: {}, config };
       }
@@ -208,13 +389,13 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     });
 
     render(<App />);
+    await screen.findByText('Alice Buyer');
 
     await expect(API.post('/product', {})).rejects.toThrow();
-
     expect(await screen.findByText(/not allowed/i)).toBeInTheDocument();
   });
 
-  it('hides admin nav/buttons and blocks admin routes for guests and USER, while showing them for ADMIN', async () => {
+  it('reads roles from realm_access.roles, hides admin controls from guests and USER, and shows them for ADMIN', async () => {
     // 1. Guest on Home & Product detail
     const { unmount: unmountGuestHome } = render(<App />);
     await screen.findByText('IPHONE 16 PRO');
@@ -222,25 +403,36 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     unmountGuestHome();
 
     window.history.pushState({}, '', '/product/1');
-    const { unmount } = render(<App />);
+    const { unmount: unmountGuestProduct } = render(<App />);
     await screen.findByText('iPhone 16 Pro');
     expect(screen.queryByRole('button', { name: /update/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
-    unmount();
+    unmountGuestProduct();
 
-    // 2. Standard USER visiting /add_product should not see the admin form
-    localStorage.setItem('token', futureToken('USER'));
-    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
+    // 2. Guest visiting /add_product triggers Keycloak login redirect
+    window.history.pushState({}, '', '/add_product');
+    const { unmount: unmountGuestProtected } = render(<App />);
+    await waitFor(() => {
+      expect(keycloakState.login).toHaveBeenCalled();
+    });
+    expect(screen.queryByPlaceholderText('Product Name')).not.toBeInTheDocument();
+    unmountGuestProtected();
+
+    // 3. Standard USER visiting /add_product sees Not allowed without form
+    signInMockKeycloak({ roles: ['USER'] });
     window.history.pushState({}, '', '/add_product');
     const { unmount: unmountUser } = render(<App />);
-    await waitFor(() => {
-      expect(screen.queryByPlaceholderText('Product Name')).not.toBeInTheDocument();
-    });
+    expect(await screen.findByText(/not allowed/i)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Product Name')).not.toBeInTheDocument();
     unmountUser();
 
-    // 3. ADMIN sees Add Product nav link and Update/Delete on product page
-    localStorage.setItem('token', futureToken('ADMIN', 'admin@ecom.local'));
-    localStorage.setItem('user', JSON.stringify({ id: 1, email: 'admin@ecom.local', role: 'ADMIN' }));
+    // 4. ADMIN sees Add Product nav link and Update/Delete on product page
+    signInMockKeycloak({
+      sub: 'kc-admin-sub',
+      email: 'admin@ecom.local',
+      name: 'Store Admin',
+      roles: ['ADMIN', 'USER'],
+    });
     window.history.pushState({}, '', '/product/1');
     render(<App />);
     expect(await screen.findByRole('link', { name: /add product/i })).toBeInTheDocument();
@@ -248,7 +440,7 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     expect(screen.getByRole('button', { name: /delete/i })).toBeInTheDocument();
   });
 
-  it('requires guests to sign in to check out and redirects back to /cart after login', async () => {
+  it('requires guests to sign in via Keycloak to check out and return to /cart', async () => {
     const user = userEvent.setup();
     localStorage.setItem('cart', JSON.stringify([{ ...sampleProducts[0], quantity: 1 }]));
     window.history.pushState({}, '', '/cart');
@@ -256,20 +448,14 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     render(<App />);
     expect(await screen.findByText('iPhone 16 Pro')).toBeInTheDocument();
 
-    const signInBtn = screen.getByRole('button', { name: /sign in to checkout|login to checkout/i });
+    const signInBtn = screen.getByRole('button', { name: /sign in to checkout/i });
     await user.click(signInBtn);
 
-    await waitFor(() => {
-      expect(window.location.pathname).toBe('/login');
-    });
-
-    await user.type(screen.getByLabelText(/email/i), 'user@example.com');
-    await user.type(screen.getByLabelText(/password/i), 'Password123!');
-    await user.click(screen.getByRole('button', { name: /sign in|login/i }));
-
-    await waitFor(() => {
-      expect(window.location.pathname).toBe('/cart');
-    });
+    expect(keycloakState.login).toHaveBeenCalledWith(
+      expect.objectContaining({
+        redirectUri: `${window.location.origin}/cart`,
+      })
+    );
     expect(adapterMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ url: '/checkout', method: 'post' })
     );
@@ -277,8 +463,7 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
 
   it('keeps cart and displays item name and message on 409 checkout, and clears cart only on 200 success', async () => {
     const user = userEvent.setup();
-    localStorage.setItem('token', futureToken('USER'));
-    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
+    signInMockKeycloak();
     localStorage.setItem('cart', JSON.stringify([{ ...sampleProducts[0], quantity: 2 }]));
     window.history.pushState({}, '', '/cart');
 
@@ -286,6 +471,9 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     adapterMock.mockImplementation(async (config) => {
       const url = config.url || '';
       const method = (config.method || 'get').toLowerCase();
+      if (method === 'get' && url === '/me') {
+        return { status: 200, data: { id: 10, sub: 'kc-user-1', email: 'user@example.com', displayName: 'Alice Buyer' }, headers: {}, config };
+      }
       if (method === 'get' && url === '/products') {
         return { status: 200, data: sampleProducts, headers: {}, config };
       }
@@ -315,7 +503,6 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     render(<App />);
     expect(await screen.findByText('iPhone 16 Pro')).toBeInTheDocument();
 
-    // First attempt: 409 conflict
     await user.click(screen.getByRole('button', { name: /^checkout$/i }));
     await user.click(await screen.findByRole('button', { name: /confirm purchase/i }));
 
@@ -324,7 +511,6 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     ).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('cart'))).toHaveLength(1);
 
-    // Second attempt: 200 success
     checkoutShouldFail = false;
     await user.click(screen.getByRole('button', { name: /confirm purchase/i }));
 
@@ -368,117 +554,5 @@ describe('Phase 5 Frontend Auth, Authorization & Checkout', () => {
     await user.click(addBtn);
 
     expect(screen.getByTestId('qty')).toHaveTextContent('2');
-  });
-
-  it('shows "Invalid email or password" on 401 from /auth/login without logging out or redirecting', async () => {
-    const user = userEvent.setup();
-    const existingToken = futureToken('USER');
-    localStorage.setItem('token', existingToken);
-    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
-
-    adapterMock.mockImplementation(async (config) => {
-      if (config.url === '/auth/login' && config.method === 'post') {
-        return Promise.reject(
-          makeAxiosError(401, { status: 401, message: 'Invalid email or password' }, config)
-        );
-      }
-      if (config.url === '/products') {
-        return { status: 200, data: sampleProducts, headers: {}, config };
-      }
-      return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
-    });
-
-    window.history.pushState({}, '', '/login');
-    render(<App />);
-
-    await user.type(screen.getByLabelText(/email/i), 'wrong@example.com');
-    await user.type(screen.getByLabelText(/password/i), 'WrongPass123!');
-    await user.click(screen.getByRole('button', { name: /sign in|login/i }));
-
-    expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
-    expect(localStorage.getItem('token')).toBe(existingToken);
-    expect(window.location.pathname).toBe('/login');
-  });
-
-  it('shows validation and server errors on Login page', async () => {
-    const user = userEvent.setup();
-    window.history.pushState({}, '', '/login');
-    render(<App />);
-
-    await user.click(screen.getByRole('button', { name: /sign in|login/i }));
-    expect(await screen.findByText(/valid email|email is required/i)).toBeInTheDocument();
-    expect(adapterMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ url: '/auth/login', method: 'post' })
-    );
-
-    adapterMock.mockImplementation(async (config) => {
-      if (config.url === '/auth/login' && config.method === 'post') {
-        return Promise.reject(
-          makeAxiosError(500, { status: 500, message: 'An unexpected error occurred' }, config)
-        );
-      }
-      if (config.url === '/products') {
-        return { status: 200, data: sampleProducts, headers: {}, config };
-      }
-      return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
-    });
-
-    await user.type(screen.getByLabelText(/email/i), 'user@example.com');
-    await user.type(screen.getByLabelText(/password/i), 'Password123!');
-    await user.click(screen.getByRole('button', { name: /sign in|login/i }));
-
-    expect(await screen.findByText(/an unexpected error occurred/i)).toBeInTheDocument();
-  });
-
-  it('allows Register to create an account and sign the user in', async () => {
-    const user = userEvent.setup();
-    const regToken = futureToken('USER', 'newbuyer@example.com');
-
-    adapterMock.mockImplementation(async (config) => {
-      if (config.url === '/auth/register' && config.method === 'post') {
-        return {
-          status: 201,
-          data: {
-            token: regToken,
-            user: { id: 3, email: 'newbuyer@example.com', role: 'USER' },
-          },
-          headers: {},
-          config,
-        };
-      }
-      if (config.url === '/products') {
-        return { status: 200, data: sampleProducts, headers: {}, config };
-      }
-      return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
-    });
-
-    window.history.pushState({}, '', '/register');
-    render(<App />);
-
-    await user.type(screen.getByLabelText(/email/i), 'newbuyer@example.com');
-    await user.type(screen.getByLabelText(/password/i), 'Password123!');
-    await user.click(screen.getByRole('button', { name: /register|create account|sign up/i }));
-
-    await waitFor(() => {
-      expect(localStorage.getItem('token')).toBe(regToken);
-      expect(window.location.pathname).toBe('/');
-    });
-    expect(screen.getByRole('button', { name: /logout/i })).toBeInTheDocument();
-  });
-
-  it('clears token on Logout while keeping cart items', async () => {
-    const user = userEvent.setup();
-    localStorage.setItem('token', futureToken('USER'));
-    localStorage.setItem('user', JSON.stringify({ id: 2, email: 'user@example.com', role: 'USER' }));
-    localStorage.setItem('cart', JSON.stringify([{ ...sampleProducts[0], quantity: 1 }]));
-
-    render(<App />);
-    const logoutBtn = await screen.findByRole('button', { name: /logout/i });
-    await user.click(logoutBtn);
-
-    expect(localStorage.getItem('token')).toBeNull();
-    expect(localStorage.getItem('user')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('cart'))).toHaveLength(1);
-    expect(screen.getByRole('link', { name: /login/i })).toBeInTheDocument();
   });
 });
