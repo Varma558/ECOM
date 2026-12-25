@@ -123,10 +123,7 @@ Template: [`Ecom-Backend/.env.example`](Ecom-Backend/.env.example).
 | `DB_PASSWORD` | Yes | — | MySQL password (also used by `docker-compose.yml`) |
 | `DB_NAME` | No | `Ecom` | MySQL database name in `docker-compose.yml` |
 | `DB_PORT` | No | `3307` | Host port mapped to MySQL port `3306` |
-| `JWT_SECRET` | Yes | — | HS256 signing secret (**minimum 32 bytes / 32 ASCII characters**) |
-| `JWT_EXPIRATION_SECONDS` | No | `3600` | JWT lifetime in seconds (`3600` = 1 hour) |
-| `ADMIN_EMAIL` | No | `""` | Email for initial startup admin user |
-| `ADMIN_PASSWORD` | No | `""` | Password for initial startup admin user |
+| `KEYCLOAK_ISSUER_URI` | Yes | — | Keycloak realm issuer URI, e.g. `http://localhost:8081/realms/ecom` |
 | `FRONTEND_ORIGIN` | No | `http://localhost:5173` | Single origin allowed by backend CORS |
 | `KEYCLOAK_DB_URL` | Yes | — | JDBC URL for Keycloak schema inside Docker (`jdbc:mysql://mysql-db:3306/keycloak?allowPublicKeyRetrieval=true&useSSL=false`) |
 | `KEYCLOAK_DB_USERNAME` | Yes | — | Dedicated MySQL username for Keycloak (`keycloak`) |
@@ -135,8 +132,8 @@ Template: [`Ecom-Backend/.env.example`](Ecom-Backend/.env.example).
 | `KEYCLOAK_ADMIN_PASSWORD` | Yes | — | Initial Keycloak Admin Console bootstrap password |
 
 ### How the Admin Account Is Created
-- Public registration (`POST /api/auth/register`) always creates a `USER` account and ignores any `role` field sent by the client.
-- On application startup, `AdminSeeder` checks `ADMIN_EMAIL` and `ADMIN_PASSWORD`. If both are non-blank and **no `ADMIN` user exists yet** in the `users` table, it creates that single `ADMIN` account with a BCrypt-hashed password. Subsequent restarts do not create duplicate admins.
+- Public self-registration in Keycloak assigns the default `USER` role.
+- Create your admin user directly in the Keycloak Admin Console (`http://localhost:8081` -> realm `ecom`) and assign it the `ADMIN` realm role (see below).
 
 ---
 
@@ -144,7 +141,7 @@ Template: [`Ecom-Backend/.env.example`](Ecom-Backend/.env.example).
 
 ### Prerequisites
 - **Java 21** (JDK 21)
-- **Docker & Docker Compose** (used for MySQL and backend Testcontainers tests)
+- **Docker & Docker Compose** (used for MySQL, Keycloak, and backend Testcontainers tests)
 - **Node.js** (v18+ recommended) and **npm**
 
 ### 1. Configure `.env`
@@ -152,7 +149,7 @@ Template: [`Ecom-Backend/.env.example`](Ecom-Backend/.env.example).
 cd Ecom-Backend
 Copy-Item .env.example .env
 ```
-Edit `Ecom-Backend\.env` and set your own `DB_PASSWORD`, a `JWT_SECRET` of at least 32 characters, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
+Edit `Ecom-Backend\.env` and set your own `DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`, and `KEYCLOAK_ISSUER_URI`.
 
 ### 2. Initialize the Keycloak Database (One-Time Setup) & Start MySQL + Keycloak
 Because existing MySQL volumes skip `/docker-entrypoint-initdb.d`, run the one-time SQL script [init-keycloak-db.sql](Ecom-Backend/keycloak/init-keycloak-db.sql) against the running `springboot-mysql` container first (without removing the `mysql_data` volume).
@@ -254,6 +251,7 @@ npm run build
 | `V2` | `V2__insert_sample_products.sql` | Seeds 8 sample products |
 | `V3` | `V3__update_categories_and_images.sql` | Aligns product categories with the frontend and populates PNG placeholder bytes |
 | `V4` | `V4__create_users_table.sql` | Creates the `users` table (`id`, unique `email`, `password_hash`, `role`) |
+| `V5` | `V5__migrate_users_for_keycloak.sql` | Adds unique nullable `keycloak_id` and `display_name`, makes `email` nullable, drops `password_hash` and `role` |
 
 ---
 
@@ -268,9 +266,7 @@ Base URL: `http://localhost:8080/api` (CORS restricted to `FRONTEND_ORIGIN`)
 | `GET` | `/api/products/search?keyword={keyword}` | Public | Case-insensitive keyword search |
 | `GET` | `/api/product/{id}` | Public | Fetch product by ID |
 | `GET` | `/api/product/{productId}/image` | Public | Fetch product image bytes |
-| `POST` | `/api/auth/register` | Public | Register a `USER` (`409` on duplicate email) |
-| `POST` | `/api/auth/login` | Public | Authenticate and receive `{ token, user }` |
-| `GET` | `/api/auth/me` | Signed-in (`USER` / `ADMIN`) | Current user profile (`id`, `email`, `role`) |
+| `GET` | `/api/me` | Signed-in (`USER` / `ADMIN`) | Syncs and returns local user profile (`id`, `sub`, `email`, `displayName`) |
 | `POST` | `/api/checkout` | Signed-in (`USER` / `ADMIN`) | Accepts `[{ productId, quantity }]` (1–50 lines); transactional conditional stock decrement (`409` on insufficient/unavailable stock) |
 | `POST` | `/api/product` | `ADMIN` only | Multipart (`product` JSON + `imageFile`; JPEG/PNG/WebP `<= 5 MB`) |
 | `PUT` | `/api/product/{id}` | `ADMIN` only | Multipart update; path `id` overrides body `id` (`404` if missing) |
@@ -282,6 +278,6 @@ Base URL: `http://localhost:8080/api` (CORS restricted to `FRONTEND_ORIGIN`)
 ## Security Notes
 
 - **JWT stored in `localStorage` (XSS trade-off):** The frontend stores the JWT in `localStorage` so it persists across page reloads and can be sent in the `Authorization: Bearer <token>` header without CSRF cookies. The trade-off is that any XSS vulnerability in the frontend could read `localStorage`; moving to an `HttpOnly`, `Secure`, `SameSite` cookie would mitigate script access at the cost of requiring CSRF protection.
-- **1-hour token expiry with no refresh token:** Tokens expire after `JWT_EXPIRATION_SECONDS` (`3600` seconds by default). There is no refresh-token rotation endpoint—once a token expires (or a `401` is returned), the user is logged out and redirected to `/login`.
+- **5-minute access token expiry:** Keycloak issues access tokens with a 5-minute lifespan (`accessTokenLifespan: 300` seconds) and refreshes them cleanly in Phase 4 via PKCE refresh tokens.
 - **No login rate limiting yet:** `/api/auth/login` and `/api/auth/register` do not currently enforce IP/account rate limiting or brute-force lockouts.
 - **Frontend role checks are UX convenience only:** Hiding admin links/buttons and guarding routes in React only improves navigation; all authorization is enforced server-side by Spring Security.

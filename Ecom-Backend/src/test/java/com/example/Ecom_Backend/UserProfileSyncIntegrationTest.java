@@ -108,9 +108,10 @@ class UserProfileSyncIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").isNumber())
-                .andExpect(jsonPath("$.keycloakId").value("kc-sub-alice"))
+                .andExpect(jsonPath("$.sub").value("kc-sub-alice"))
                 .andExpect(jsonPath("$.email").value("alice@example.com"))
                 .andExpect(jsonPath("$.displayName").value("Alice Buyer"))
+                .andExpect(jsonPath("$.keycloakId").doesNotExist())
                 .andExpect(jsonPath("$.role").doesNotExist())
                 .andExpect(jsonPath("$.passwordHash").doesNotExist())
                 .andReturn();
@@ -270,7 +271,7 @@ class UserProfileSyncIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + verifiedToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(legacyId))
-                .andExpect(jsonPath("$.keycloakId").value("kc-sub-verified-owner"));
+                .andExpect(jsonPath("$.sub").value("kc-sub-verified-owner"));
 
         String linkedKeycloakId = jdbcTemplate.queryForObject(
                 "SELECT keycloak_id FROM users WHERE id = ?",
@@ -293,7 +294,7 @@ class UserProfileSyncIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/me")
                         .header("Authorization", "Bearer " + noEmailToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.keycloakId").value("kc-sub-no-email"))
+                .andExpect(jsonPath("$.sub").value("kc-sub-no-email"))
                 .andExpect(jsonPath("$.displayName").value("No Email User"))
                 .andExpect(jsonPath("$.email").isEmpty());
 
@@ -340,7 +341,7 @@ class UserProfileSyncIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/me")
                         .header("Authorization", "Bearer " + challengerConflict))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.keycloakId").value("kc-sub-challenger"))
+                .andExpect(jsonPath("$.sub").value("kc-sub-challenger"))
                 .andExpect(jsonPath("$.email").value("challenger@example.com"));
 
         String ownerEmail = jdbcTemplate.queryForObject(
