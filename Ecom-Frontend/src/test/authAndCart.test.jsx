@@ -211,6 +211,8 @@ describe('Phase 4 Frontend Keycloak Auth, Authorization & Checkout', () => {
         onLoad: 'check-sso',
         pkceMethod: 'S256',
         checkLoginIframe: false,
+        silentCheckSsoRedirectUri: `${window.location.origin}/silent-check-sso.html`,
+        silentCheckSsoFallback: true,
       })
     );
     expect(screen.queryByRole('button', { name: /login/i })).not.toBeInTheDocument();
@@ -283,20 +285,22 @@ describe('Phase 4 Frontend Keycloak Auth, Authorization & Checkout', () => {
 
   it('refreshes token via updateToken before requests and attaches Bearer header', async () => {
     const { token: initialToken } = signInMockKeycloak();
-    const refreshedParsed = buildTokenParsed({ sub: 'kc-user-1', name: 'Alice Buyer' });
+    const refreshedParsed = {
+      ...buildTokenParsed({ sub: 'kc-user-1', name: 'Alice Buyer' }),
+      exp: Math.floor(Date.now() / 1000) + 600,
+    };
     const refreshedToken = createKeycloakJwt(refreshedParsed);
-
-    keycloakState.updateToken.mockImplementation(async () => {
-      keycloakState.token = refreshedToken;
-      keycloakState.tokenParsed = refreshedParsed;
-      return true;
-    });
 
     render(<App />);
     await screen.findByText('Alice Buyer');
 
     adapterMock.mockClear();
     keycloakState.updateToken.mockClear();
+    keycloakState.updateToken.mockImplementationOnce(async () => {
+      keycloakState.token = refreshedToken;
+      keycloakState.tokenParsed = refreshedParsed;
+      return true;
+    });
 
     await API.get('/products');
 
@@ -554,5 +558,68 @@ describe('Phase 4 Frontend Keycloak Auth, Authorization & Checkout', () => {
     await user.click(addBtn);
 
     expect(screen.getByTestId('qty')).toHaveTextContent('2');
+  });
+
+  it('starts Keycloak login instead of sending request if updateToken fails', async () => {
+    signInMockKeycloak();
+
+    render(<App />);
+    await screen.findByText('Alice Buyer');
+
+    adapterMock.mockClear();
+    keycloakState.login.mockClear();
+    keycloakState.updateToken.mockRejectedValueOnce(new Error('Refresh token expired'));
+
+    await expect(API.post('/checkout', [])).rejects.toThrow();
+
+    expect(keycloakState.login).toHaveBeenCalledTimes(1);
+    expect(adapterMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ url: '/checkout', method: 'post' })
+    );
+  });
+
+  it('allows browsing without crashing or looping if GET /api/me fails with 500', async () => {
+    signInMockKeycloak({ name: 'Alice Buyer' });
+
+    adapterMock.mockImplementation(async (config) => {
+      const url = config.url || '';
+      const method = (config.method || 'get').toLowerCase();
+      if (method === 'get' && url === '/me') {
+        return Promise.reject(
+          makeAxiosError(500, { status: 500, message: 'An unexpected error occurred' }, config)
+        );
+      }
+      if (method === 'get' && url === '/products') {
+        return { status: 200, data: sampleProducts, headers: {}, config };
+      }
+      return { status: 200, data: new Blob(['png'], { type: 'image/png' }), headers: {}, config };
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('IPHONE 16 PRO')).toBeInTheDocument();
+    expect(screen.getByText('Alice Buyer')).toBeInTheDocument();
+
+    const meCalls = adapterMock.mock.calls.filter(
+      ([cfg]) => cfg.url === '/me' && cfg.method === 'get'
+    );
+    expect(meCalls).toHaveLength(1);
+  });
+
+  it('makes no updateToken call and sends no Authorization header for guests', async () => {
+    signOutMockKeycloak();
+    render(<App />);
+    await screen.findByText('IPHONE 16 PRO');
+
+    keycloakState.updateToken.mockClear();
+    adapterMock.mockClear();
+
+    await API.get('/products');
+
+    expect(keycloakState.updateToken).not.toHaveBeenCalled();
+    const callConfig = adapterMock.mock.calls.at(-1)[0];
+    const authHeader =
+      callConfig.headers?.get?.('Authorization') ?? callConfig.headers?.Authorization;
+    expect(authHeader).toBeUndefined();
   });
 });

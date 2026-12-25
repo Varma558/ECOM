@@ -1,5 +1,5 @@
 import React, { useContext, useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import AppContext from "../Context/Context";
 import { useAuth } from "../Context/AuthContext";
 import API from "../axios";
@@ -7,8 +7,7 @@ import CheckoutPopup from "./CheckoutPopup";
 
 const Cart = () => {
   const { cart, removeFromCart, clearCart, refreshData } = useContext(AppContext);
-  const { isAuthenticated } = useAuth();
-  const navigate = useNavigate();
+  const { isAuthenticated, login } = useAuth();
   const [cartItems, setCartItems] = useState([]);
   const [totalPrice, setTotalPrice] = useState(0);
   const [showModal, setShowModal] = useState(false);
@@ -235,9 +234,7 @@ const Cart = () => {
                 <button
                   type="button"
                   className="ecom-btn ecom-btn-primary w-100"
-                  onClick={() =>
-                    navigate("/login", { state: { from: "/cart" } })
-                  }
+                  onClick={() => login("/cart")}
                 >
                   Sign in to Checkout
                 </button>

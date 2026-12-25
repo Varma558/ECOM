@@ -1,144 +1,138 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import API, { registerAuthHandlers } from "../axios";
+import {
+  getKeycloak,
+  hasSyncedToken,
+  initKeycloakOnce,
+  markTokenSynced,
+} from "../keycloak";
 
 const AuthContext = createContext({
-  token: null,
   user: null,
+  roles: [],
   isAuthenticated: false,
   isAdmin: false,
+  authLoading: false,
   forbiddenMessage: "",
+  sessionProblemMessage: "",
   clearForbiddenMessage: () => {},
-  login: async () => {},
-  register: async () => {},
+  login: () => {},
   logout: () => {},
 });
 
-function decodeJwtPayload(token) {
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-    return JSON.parse(atob(padded));
-  } catch {
-    return null;
-  }
-}
-
-function isTokenExpired(payload) {
-  if (!payload || typeof payload.exp !== "number") {
-    return true;
-  }
-  return payload.exp * 1000 <= Date.now();
-}
-
-function loadInitialAuthState() {
-  const storedToken = localStorage.getItem("token");
-  if (!storedToken) {
-    localStorage.removeItem("user");
-    return { token: null, user: null };
-  }
-
-  const payload = decodeJwtPayload(storedToken);
-  if (isTokenExpired(payload)) {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    return { token: null, user: null };
-  }
-
-  let storedUser = null;
-  try {
-    const rawUser = localStorage.getItem("user");
-    storedUser = rawUser ? JSON.parse(rawUser) : null;
-  } catch {
-    storedUser = null;
-  }
-
-  if (!storedUser && payload.sub) {
-    storedUser = {
-      email: payload.sub,
-      role: payload.role || "USER",
-    };
-  }
-
-  return { token: storedToken, user: storedUser };
+function buildUserFromState(keycloak, profile) {
+  const parsed = keycloak?.tokenParsed || {};
+  const displayName =
+    profile?.displayName ||
+    parsed.name ||
+    parsed.preferred_username ||
+    parsed.email ||
+    "Account";
+  const email = profile?.email || parsed.email || "";
+  return {
+    id: profile?.id ?? null,
+    sub: profile?.sub || parsed.sub || "",
+    email,
+    displayName,
+  };
 }
 
 export const AuthProvider = ({ children }) => {
-  const initial = loadInitialAuthState();
-  const [token, setToken] = useState(initial.token);
-  const [user, setUser] = useState(initial.user);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [profile, setProfile] = useState(null);
   const [forbiddenMessage, setForbiddenMessage] = useState("");
-  const navigate = useNavigate();
+  const [sessionProblemMessage, setSessionProblemMessage] = useState("");
 
-  const clearAuthStorage = useCallback(() => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    setToken(null);
-    setUser(null);
+  useEffect(() => {
+    return registerAuthHandlers({
+      onForbidden: (msg) => {
+        setForbiddenMessage(msg || "Not allowed");
+      },
+      onSessionProblem: (msg) => {
+        setSessionProblemMessage(msg || "Session problem, please log in again");
+      },
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    initKeycloakOnce()
+      .then((initAuth) => {
+        if (!active) return;
+        const keycloak = getKeycloak();
+        const isAuthed = Boolean(keycloak.authenticated || initAuth);
+        setAuthenticated(isAuthed);
+        setAuthLoading(false);
+
+        if (isAuthed && keycloak.token && !hasSyncedToken(keycloak.token)) {
+          markTokenSynced(keycloak.token);
+          API.get("/me")
+            .then((response) => {
+              if (active) {
+                setProfile(response.data);
+              }
+            })
+            .catch(() => {
+              // Keep browsing cleanly with token claims if /api/me fails
+            });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAuthenticated(false);
+          setAuthLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const login = useCallback((redirectPath) => {
+    const keycloak = getKeycloak();
+    setSessionProblemMessage("");
+    const redirectUri = redirectPath
+      ? redirectPath.startsWith("http")
+        ? redirectPath
+        : `${window.location.origin}${redirectPath}`
+      : `${window.location.origin}${window.location.pathname}${window.location.search}`;
+    return keycloak.login({ redirectUri });
   }, []);
 
   const logout = useCallback(() => {
-    clearAuthStorage();
+    const keycloak = getKeycloak();
     setForbiddenMessage("");
-  }, [clearAuthStorage]);
+    setSessionProblemMessage("");
+    return keycloak.logout({
+      redirectUri: `${window.location.origin}/`,
+    });
+  }, []);
 
   const clearForbiddenMessage = useCallback(() => {
     setForbiddenMessage("");
   }, []);
 
-  useEffect(() => {
-    return registerAuthHandlers({
-      onUnauthorized: () => {
-        clearAuthStorage();
-        navigate("/login", { replace: true });
-      },
-      onForbidden: (msg) => {
-        setForbiddenMessage(msg || "Not allowed");
-      },
-    });
-  }, [clearAuthStorage, navigate]);
-
-  const saveAuth = useCallback((authData) => {
-    localStorage.setItem("token", authData.token);
-    localStorage.setItem("user", JSON.stringify(authData.user));
-    setToken(authData.token);
-    setUser(authData.user);
-    setForbiddenMessage("");
-    return authData;
-  }, []);
-
-  const login = useCallback(
-    async (email, password) => {
-      const response = await API.post("/auth/login", { email, password });
-      return saveAuth(response.data);
-    },
-    [saveAuth]
-  );
-
-  const register = useCallback(
-    async (email, password) => {
-      const response = await API.post("/auth/register", { email, password });
-      return saveAuth(response.data);
-    },
-    [saveAuth]
-  );
-
-  const isAuthenticated = Boolean(token && user);
-  const isAdmin = user?.role === "ADMIN";
+  const keycloak = getKeycloak();
+  const rawRoles = keycloak?.tokenParsed?.realm_access?.roles;
+  const roles = authenticated && Array.isArray(rawRoles) ? rawRoles : [];
+  const isAdmin = roles.includes("ADMIN");
+  const user = authenticated ? buildUserFromState(keycloak, profile) : null;
 
   return (
     <AuthContext.Provider
       value={{
-        token,
         user,
-        isAuthenticated,
+        roles,
+        isAuthenticated: authenticated,
         isAdmin,
+        authLoading,
         forbiddenMessage,
+        sessionProblemMessage,
         clearForbiddenMessage,
         login,
-        register,
         logout,
       }}
     >
@@ -148,5 +142,3 @@ export const AuthProvider = ({ children }) => {
 };
 
 export const useAuth = () => useContext(AuthContext);
-
-export default AuthContext;

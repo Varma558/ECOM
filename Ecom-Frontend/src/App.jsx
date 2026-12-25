@@ -5,8 +5,6 @@ import Navbar from "./components/Navbar";
 import Cart from "./components/Cart";
 import AddProduct from "./components/AddProduct";
 import Product from "./components/Product";
-import Login from "./components/Login";
-import Register from "./components/Register";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AppProvider } from "./Context/Context";
@@ -33,8 +31,6 @@ function App() {
                 path="/"
                 element={<Home selectedCategory={selectedCategory} />}
               />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
               <Route
                 path="/add_product"
                 element={

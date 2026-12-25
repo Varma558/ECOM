@@ -1,14 +1,23 @@
 import React, { useContext, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import API from "../axios";
 import { useAuth } from "../Context/AuthContext";
 import AppContext from "../Context/Context";
 
 const Navbar = ({ onSelectCategory }) => {
-  const { isAuthenticated, isAdmin, user, logout, forbiddenMessage, clearForbiddenMessage } = useAuth();
+  const {
+    isAuthenticated,
+    isAdmin,
+    authLoading,
+    user,
+    login,
+    logout,
+    forbiddenMessage,
+    sessionProblemMessage,
+    clearForbiddenMessage,
+  } = useAuth();
   const appCtx = useContext(AppContext);
   const cartCount = appCtx?.cart?.length || 0;
-  const navigate = useNavigate();
 
   const getInitialTheme = () => {
     const storedTheme = localStorage.getItem("theme");
@@ -66,7 +75,6 @@ const Navbar = ({ onSelectCategory }) => {
 
   const handleLogout = () => {
     logout();
-    navigate("/");
   };
 
   useEffect(() => {
@@ -207,10 +215,14 @@ const Navbar = ({ onSelectCategory }) => {
             </div>
 
             <div className="ecom-nav-actions">
-              {isAuthenticated ? (
+              {authLoading ? (
+                <span className="ecom-pill ecom-pill-neutral" role="status">
+                  Checking session...
+                </span>
+              ) : isAuthenticated ? (
                 <>
-                  <span className="ecom-user-pill" title={user?.email}>
-                    <span>{user?.email}</span>
+                  <span className="ecom-user-pill" title={user?.email || user?.displayName}>
+                    <span>{user?.displayName || user?.email}</span>
                     {isAdmin && <span className="ecom-role-tag">Admin</span>}
                   </span>
                   <button
@@ -222,14 +234,13 @@ const Navbar = ({ onSelectCategory }) => {
                   </button>
                 </>
               ) : (
-                <>
-                  <Link className="ecom-nav-link" to="/login">
-                    Login
-                  </Link>
-                  <Link className="ecom-btn ecom-btn-primary ecom-btn-sm" to="/register">
-                    Register
-                  </Link>
-                </>
+                <button
+                  type="button"
+                  className="ecom-btn ecom-btn-primary ecom-btn-sm"
+                  onClick={() => login()}
+                >
+                  Login
+                </button>
               )}
 
               <button
@@ -260,6 +271,18 @@ const Navbar = ({ onSelectCategory }) => {
           </div>
         </div>
       </nav>
+      {sessionProblemMessage && (
+        <div className="ecom-alert-bar" role="alert">
+          <span>{sessionProblemMessage}</span>
+          <button
+            type="button"
+            className="ecom-btn ecom-btn-secondary ecom-btn-sm"
+            onClick={() => login()}
+          >
+            Log in again
+          </button>
+        </div>
+      )}
       {forbiddenMessage && (
         <div className="ecom-alert-bar" role="alert">
           <span>{forbiddenMessage}</span>

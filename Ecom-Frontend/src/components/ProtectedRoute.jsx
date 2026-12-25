@@ -1,12 +1,25 @@
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../Context/AuthContext";
 
 const ProtectedRoute = ({ children, requireAdmin = false }) => {
-  const { isAuthenticated, isAdmin } = useAuth();
+  const { isAuthenticated, isAdmin, authLoading, login } = useAuth();
   const location = useLocation();
 
-  if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      login(`${location.pathname}${location.search}`);
+    }
+  }, [authLoading, isAuthenticated, login, location.pathname, location.search]);
+
+  if (authLoading || !isAuthenticated) {
+    return (
+      <div className="editorial-container form-page-wrap">
+        <div className="form-card form-card-auth text-center" role="status">
+          <p className="mb-0">Redirecting to sign in...</p>
+        </div>
+      </div>
+    );
   }
 
   if (requireAdmin && !isAdmin) {

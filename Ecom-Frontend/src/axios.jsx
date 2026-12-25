@@ -1,29 +1,45 @@
 import axios from "axios";
+import { getKeycloak } from "./keycloak";
 
 const API = axios.create({
   baseURL: "http://localhost:8080/api",
 });
 
 let authHandlers = {
-  onUnauthorized: null,
   onForbidden: null,
+  onSessionProblem: null,
 };
 
 export function registerAuthHandlers(handlers) {
   authHandlers = handlers;
   return () => {
-    authHandlers = { onUnauthorized: null, onForbidden: null };
+    authHandlers = { onForbidden: null, onSessionProblem: null };
   };
 }
 
-API.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
-  if (token) {
+API.interceptors.request.use(async (config) => {
+  const keycloak = getKeycloak();
+  if (!keycloak?.authenticated) {
+    return config;
+  }
+
+  let refreshed = false;
+  try {
+    refreshed = Boolean(await keycloak.updateToken(30));
+  } catch {
+    const redirectUri = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+    keycloak.login({ redirectUri });
+    return Promise.reject(new axios.Cancel("Session refresh failed"));
+  }
+
+  config._tokenJustRefreshed = refreshed;
+
+  if (keycloak.token) {
     config.headers = config.headers || {};
     if (typeof config.headers.set === "function") {
-      config.headers.set("Authorization", `Bearer ${token}`);
+      config.headers.set("Authorization", `Bearer ${keycloak.token}`);
     } else {
-      config.headers.Authorization = `Bearer ${token}`;
+      config.headers.Authorization = `Bearer ${keycloak.token}`;
     }
   }
   return config;
@@ -32,16 +48,23 @@ API.interceptors.request.use((config) => {
 API.interceptors.response.use(
   (response) => response,
   (error) => {
-    const status = error?.response?.status;
-    const url = error?.config?.url || "";
-    const isAuthAttempt =
-      url.endsWith("/auth/login") || url.endsWith("/auth/register");
+    if (axios.isCancel(error)) {
+      return Promise.reject(error);
+    }
 
-    if (status === 401 && !isAuthAttempt) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
-      if (typeof authHandlers.onUnauthorized === "function") {
-        authHandlers.onUnauthorized();
+    const status = error?.response?.status;
+    const keycloak = getKeycloak();
+
+    if (status === 401) {
+      if (error?.config?._tokenJustRefreshed) {
+        if (typeof authHandlers.onSessionProblem === "function") {
+          authHandlers.onSessionProblem(
+            "Session problem, please log in again"
+          );
+        }
+      } else if (keycloak) {
+        const redirectUri = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+        keycloak.login({ redirectUri });
       }
     } else if (status === 403) {
       if (typeof authHandlers.onForbidden === "function") {
