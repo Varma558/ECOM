@@ -69,12 +69,23 @@ public final class KeycloakTestTokens {
     }
 
     public static String tokenWithRoles(String sub, String email, List<String> roles) {
+        return tokenWithClaims(sub, email, email, true, roles);
+    }
+
+    public static String tokenWithClaims(
+            String sub,
+            String email,
+            String displayName,
+            boolean emailVerified,
+            List<String> roles
+    ) {
         Instant now = Instant.now();
         return mintToken(
                 TEST_ISSUER,
                 sub,
                 email,
-                true,
+                displayName,
+                emailVerified,
                 now,
                 now.plusSeconds(300),
                 roles,
@@ -87,6 +98,7 @@ public final class KeycloakTestTokens {
         return mintToken(
                 TEST_ISSUER,
                 sub,
+                email,
                 email,
                 true,
                 now,
@@ -102,6 +114,7 @@ public final class KeycloakTestTokens {
                 TEST_ISSUER,
                 sub,
                 email,
+                email,
                 true,
                 past.minusSeconds(300),
                 past,
@@ -115,6 +128,7 @@ public final class KeycloakTestTokens {
         return mintToken(
                 WRONG_ISSUER,
                 sub,
+                email,
                 email,
                 true,
                 now,
@@ -130,6 +144,7 @@ public final class KeycloakTestTokens {
                 TEST_ISSUER,
                 sub,
                 email,
+                email,
                 true,
                 now,
                 now.plusSeconds(300),
@@ -142,6 +157,7 @@ public final class KeycloakTestTokens {
             String issuer,
             String sub,
             String email,
+            String displayName,
             boolean emailVerified,
             Instant issuedAt,
             Instant expiresAt,
@@ -152,11 +168,20 @@ public final class KeycloakTestTokens {
             JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
                     .issuer(issuer)
                     .subject(sub)
-                    .claim("email", email)
-                    .claim("preferred_username", email)
                     .claim("email_verified", emailVerified)
                     .issueTime(Date.from(issuedAt))
                     .expirationTime(Date.from(expiresAt));
+
+            if (email != null) {
+                builder.claim("email", email);
+                builder.claim("preferred_username", email);
+            } else if (displayName != null) {
+                builder.claim("preferred_username", displayName);
+            }
+
+            if (displayName != null) {
+                builder.claim("name", displayName);
+            }
 
             if (roles != null) {
                 builder.claim("realm_access", Map.of("roles", roles));
