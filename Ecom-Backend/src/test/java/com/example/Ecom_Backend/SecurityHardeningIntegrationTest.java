@@ -81,11 +81,11 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
         createdProductIds.clear();
     }
 
-    private String loginAs(String email, String password) {
-        return KeycloakTestTokens.adminToken("admin-sub-1", email);
+    private String loginAsAdmin() {
+        return KeycloakTestTokens.adminToken();
     }
 
-    private String registerOrLoginUser(String email, String password) {
+    private String userToken(String email) {
         return KeycloakTestTokens.userToken(email);
     }
 
@@ -164,7 +164,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void productWritesAsStandardUserReturn403JsonAndDoNotChangeDatabase() throws Exception {
-        String userToken = registerOrLoginUser("phase3user@example.com", "Password123!");
+        String userToken = userToken("phase3user@example.com");
         long countBefore = productRepo.count();
         String originalName = productRepo.findById(1).orElseThrow().getName();
 
@@ -196,7 +196,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void productWritesAsAdminSucceedForPngJpegAndWebp() throws Exception {
-        String adminToken = loginAs(TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD);
+        String adminToken = loginAsAdmin();
 
         MvcResult pngResult = mockMvc.perform(multipart("/api/product")
                         .file(productPart(validProductJson(null, "Admin PNG Product")))
@@ -235,7 +235,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void updateProductUsesPathIdOverBodyIdAndReturns404ForMissingWithoutCreating() throws Exception {
-        String adminToken = loginAs(TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD);
+        String adminToken = loginAsAdmin();
         Product target = createTrackedProduct("Target Product");
         Product other = createTrackedProduct("Other Product");
         long countBefore = productRepo.count();
@@ -278,7 +278,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void invalidSpoofedAndOversizedImagesAreRejectedWithoutChangingDatabase() throws Exception {
-        String adminToken = loginAs(TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD);
+        String adminToken = loginAsAdmin();
         long countBefore = productRepo.count();
 
         // Unsupported media type
@@ -309,7 +309,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void errorsDoNotLeakRawExceptionMessages() throws Exception {
-        String adminToken = loginAs(TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD);
+        String adminToken = loginAsAdmin();
         long countBefore = productRepo.count();
 
         // Exceeds VARCHAR(255) on product.name to trigger DB error if unhandled

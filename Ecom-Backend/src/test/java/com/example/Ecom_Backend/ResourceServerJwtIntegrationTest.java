@@ -247,14 +247,14 @@ class ResourceServerJwtIntegrationTest extends AbstractIntegrationTest {
         Jwt userJwt = jwtDecoder.decode(nearMatchToken);
         List<String> userAuthorities = jwtAuthenticationConverter.convert(userJwt).getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
-                .filter(authority -> !"FACTOR_BEARER".equals(authority))
+                .filter(authority -> !authority.startsWith("FACTOR_"))
                 .toList();
         assertThat(userAuthorities).containsExactly("ROLE_USER");
 
         Jwt adminJwt = jwtDecoder.decode(KeycloakTestTokens.adminToken());
         List<String> adminAuthorities = jwtAuthenticationConverter.convert(adminJwt).getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
-                .filter(authority -> !"FACTOR_BEARER".equals(authority))
+                .filter(authority -> !authority.startsWith("FACTOR_"))
                 .toList();
         assertThat(adminAuthorities).containsExactlyInAnyOrder("ROLE_ADMIN", "ROLE_USER");
     }

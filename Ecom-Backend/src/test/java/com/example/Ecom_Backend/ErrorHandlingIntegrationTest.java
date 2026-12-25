@@ -61,7 +61,8 @@ class ErrorHandlingIntegrationTest extends AbstractIntegrationTest {
     void malformedJsonAndMissingRequestPartReturn400Json() throws Exception {
         String adminToken = loginAsAdmin();
 
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post("/api/checkout")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{broken-json"))
                 .andExpect(status().isBadRequest())
