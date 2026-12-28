@@ -87,6 +87,13 @@ class ProductImageCachingIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(result.getResponse().getContentAsByteArray()).isNotEmpty();
         assertStrongQuotedEtagAndNoCache(result);
+
+        MvcResult nonImageResult = mockMvc.perform(get("/api/products"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String nonImageCacheControl = String.join(", ", nonImageResult.getResponse().getHeaders(HttpHeaders.CACHE_CONTROL))
+                .toLowerCase(Locale.ROOT);
+        assertThat(nonImageCacheControl).contains("no-store");
     }
 
     @Test
@@ -116,6 +123,14 @@ class ProductImageCachingIntegrationTest extends AbstractIntegrationTest {
                 .andReturn();
         assertThat(listMatch.getResponse().getContentAsByteArray()).isEmpty();
         assertThat(listMatch.getResponse().getHeader(HttpHeaders.ETAG)).isEqualTo(etag);
+
+        // Weak validator W/<etag> -> 304, empty body, same strong ETag
+        MvcResult weakMatch = mockMvc.perform(get("/api/product/1/image")
+                        .header(HttpHeaders.IF_NONE_MATCH, "W/" + etag))
+                .andExpect(status().isNotModified())
+                .andReturn();
+        assertThat(weakMatch.getResponse().getContentAsByteArray()).isEmpty();
+        assertThat(weakMatch.getResponse().getHeader(HttpHeaders.ETAG)).isEqualTo(etag);
 
         // Wildcard * -> 304, empty body, same ETag
         MvcResult wildcardMatch = mockMvc.perform(get("/api/product/1/image")
