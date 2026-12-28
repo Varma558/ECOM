@@ -1,5 +1,6 @@
 package com.example.Ecom_Backend.controller;
 
+import com.example.Ecom_Backend.dto.ProductResponse;
 import com.example.Ecom_Backend.model.Product;
 import com.example.Ecom_Backend.service.ProductService;
 import lombok.AllArgsConstructor;
@@ -27,27 +28,27 @@ public class ProductController {
         return "Hello Varma";
     }
     @GetMapping("/products")
-    public ResponseEntity<List<Product>> getAllProducts(){
+    public ResponseEntity<List<ProductResponse>> getAllProducts(){
         return new ResponseEntity<>(service.getAllProducts(), HttpStatus.OK);
     }
     @GetMapping("/product/{id}")
-    public ResponseEntity<Product> getProductById(@PathVariable int id){
+    public ResponseEntity<ProductResponse> getProductById(@PathVariable int id){
 
-        Product product = service.getProductById(id);
+        ProductResponse product = service.getProductById(id);
         if(product != null)
             return new ResponseEntity<>(product,HttpStatus.OK);
         else
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
     }
     @PostMapping("/product")
-    public ResponseEntity<Product> addProduct(@RequestPart Product product,
-                                              @RequestPart MultipartFile imageFile) throws IOException {
-        Product saved = service.addProduct(product, imageFile);
+    public ResponseEntity<ProductResponse> addProduct(@RequestPart Product product,
+                                                      @RequestPart MultipartFile imageFile) throws IOException {
+        ProductResponse saved = service.addProduct(product, imageFile);
         return new ResponseEntity<>(saved, HttpStatus.CREATED);
     }
     @GetMapping("/product/{productId}/image")
     public ResponseEntity<byte[]> getImageByProductId(@PathVariable int productId) {
-        Product product = service.getProductById(productId);
+        Product product = service.getProductImage(productId);
         if (product == null || product.getImageData() == null || product.getImageData().length == 0) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
@@ -74,8 +75,7 @@ public class ProductController {
     }
     @DeleteMapping("product/{id}")
     public ResponseEntity<String> deleteProductById(@PathVariable int id){
-        Product prd = service.getProductById(id);
-        if(prd != null) {
+        if(service.existsById(id)) {
             service.deleteProductById(id);
             return new ResponseEntity<>("Deleted",HttpStatus.OK);
         }else{
@@ -84,8 +84,8 @@ public class ProductController {
     }
 
     @GetMapping("/products/search")
-    public ResponseEntity<List<Product>> searchProducts(@RequestParam(required = false, defaultValue = "") String keyword){
-        List<Product> products = service.searchProducts(keyword);
+    public ResponseEntity<List<ProductResponse>> searchProducts(@RequestParam(required = false, defaultValue = "") String keyword){
+        List<ProductResponse> products = service.searchProducts(keyword);
         return new ResponseEntity<>(products, HttpStatus.OK);
     }
 }

@@ -19,12 +19,16 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -198,5 +202,97 @@ class ProductDtoResponseIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/product/" + createdId + "/image"))
                 .andExpect(status().isOk())
                 .andExpect(status().is(200));
+    }
+
+    @Test
+    void productResponseShapeMatchesSampleProductContractWithoutImageData() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/product/1"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        Map<String, Object> body = JsonPath.read(result.getResponse().getContentAsString(), "$");
+        assertThat(body.keySet()).containsExactlyInAnyOrderElementsOf(Set.of(
+                "id",
+                "name",
+                "description",
+                "brand",
+                "price",
+                "category",
+                "releaseDate",
+                "productAvailable",
+                "stockQuantity",
+                "imageName",
+                "imageType"
+        ));
+        assertThat(body).doesNotContainKey("imageData");
+        assertThat(body.get("id")).isInstanceOf(Number.class);
+        assertThat(body.get("name")).isInstanceOf(String.class);
+        assertThat(body.get("description")).isInstanceOf(String.class);
+        assertThat(body.get("brand")).isInstanceOf(String.class);
+        assertThat(body.get("price")).isInstanceOf(Number.class);
+        assertThat(body.get("category")).isInstanceOf(String.class);
+        assertThat(body.get("releaseDate")).isInstanceOf(String.class);
+        assertThat(body.get("productAvailable")).isInstanceOf(Boolean.class);
+        assertThat(body.get("stockQuantity")).isInstanceOf(Number.class);
+        assertThat(body.get("imageName")).isInstanceOf(String.class);
+        assertThat(body.get("imageType")).isInstanceOf(String.class);
+
+        byte[] imageBytes = mockMvc.perform(get("/api/product/1/image"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray();
+        assertThat(imageBytes).isNotEmpty();
+    }
+
+    @Test
+    void deleteProductChecksExistenceWithoutLoadingImageColumn() throws Exception {
+        String adminToken = KeycloakTestTokens.adminToken();
+        String createJson = "{"
+                + "\"name\":\"Delete Existence Check\","
+                + "\"description\":\"Temp product for delete SQL check\","
+                + "\"brand\":\"TestBrand\","
+                + "\"price\":19.99,"
+                + "\"category\":\"Electronics\","
+                + "\"releaseDate\":\"2025-02-01\","
+                + "\"productAvailable\":true,"
+                + "\"stockQuantity\":3"
+                + "}";
+
+        MockMultipartFile createPart = new MockMultipartFile(
+                "product", "", MediaType.APPLICATION_JSON_VALUE, createJson.getBytes(StandardCharsets.UTF_8)
+        );
+        MockMultipartFile imagePart = new MockMultipartFile(
+                "imageFile", "del.png", MediaType.IMAGE_PNG_VALUE, VALID_PNG
+        );
+
+        MvcResult createResult = mockMvc.perform(multipart("/api/product")
+                        .file(createPart)
+                        .file(imagePart)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Integer createdId = JsonPath.read(createResult.getResponse().getContentAsString(), "$.id");
+        createdProductIds.add(createdId);
+
+        SqlStatementCapture.clear();
+
+        mockMvc.perform(delete("/api/product/" + createdId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Deleted"));
+
+        assertNoImageColumnSelectedInSql();
+        createdProductIds.remove(createdId);
+
+        SqlStatementCapture.clear();
+
+        mockMvc.perform(delete("/api/product/99999")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string("Product not found"));
+
+        assertNoImageColumnSelectedInSql();
     }
 }
