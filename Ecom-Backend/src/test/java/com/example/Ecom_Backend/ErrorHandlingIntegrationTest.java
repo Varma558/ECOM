@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
@@ -22,19 +23,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(KeycloakTestJwtConfig.class)
 class ErrorHandlingIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
 
-    private String loginAsAdmin() throws Exception {
-        String body = "{\"email\":\"" + TEST_ADMIN_EMAIL + "\",\"password\":\"" + TEST_ADMIN_PASSWORD + "\"}";
-        MvcResult result = mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
-                .andReturn();
-        return JsonPath.read(result.getResponse().getContentAsString(), "$.token");
+    private String loginAsAdmin() {
+        return KeycloakTestTokens.adminToken();
     }
 
     @Test
@@ -65,7 +61,8 @@ class ErrorHandlingIntegrationTest extends AbstractIntegrationTest {
     void malformedJsonAndMissingRequestPartReturn400Json() throws Exception {
         String adminToken = loginAsAdmin();
 
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post("/api/checkout")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{broken-json"))
                 .andExpect(status().isBadRequest())

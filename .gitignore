@@ -3,6 +3,8 @@
 !.env.example
 
 .idea/
+.agents/
+.impeccable/
 
 # JVM crash dumps
 hs_err_pid*.log

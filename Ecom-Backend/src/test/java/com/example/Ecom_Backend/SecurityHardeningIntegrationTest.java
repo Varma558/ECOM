@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(KeycloakTestJwtConfig.class)
 class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
@@ -79,26 +81,12 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
         createdProductIds.clear();
     }
 
-    private String loginAs(String email, String password) throws Exception {
-        String body = "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}";
-        MvcResult result = mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
-                .andReturn();
-        return JsonPath.read(result.getResponse().getContentAsString(), "$.token");
+    private String loginAsAdmin() {
+        return KeycloakTestTokens.adminToken();
     }
 
-    private String registerOrLoginUser(String email, String password) throws Exception {
-        String body = "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}";
-        MvcResult result = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andReturn();
-        if (result.getResponse().getStatus() == 201) {
-            return JsonPath.read(result.getResponse().getContentAsString(), "$.token");
-        }
-        return loginAs(email, password);
+    private String userToken(String email) {
+        return KeycloakTestTokens.userToken(email);
     }
 
     private MockMultipartFile productPart(String json) {
@@ -176,7 +164,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void productWritesAsStandardUserReturn403JsonAndDoNotChangeDatabase() throws Exception {
-        String userToken = registerOrLoginUser("phase3user@example.com", "Password123!");
+        String userToken = userToken("phase3user@example.com");
         long countBefore = productRepo.count();
         String originalName = productRepo.findById(1).orElseThrow().getName();
 
@@ -208,7 +196,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void productWritesAsAdminSucceedForPngJpegAndWebp() throws Exception {
-        String adminToken = loginAs(TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD);
+        String adminToken = loginAsAdmin();
 
         MvcResult pngResult = mockMvc.perform(multipart("/api/product")
                         .file(productPart(validProductJson(null, "Admin PNG Product")))
@@ -247,7 +235,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void updateProductUsesPathIdOverBodyIdAndReturns404ForMissingWithoutCreating() throws Exception {
-        String adminToken = loginAs(TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD);
+        String adminToken = loginAsAdmin();
         Product target = createTrackedProduct("Target Product");
         Product other = createTrackedProduct("Other Product");
         long countBefore = productRepo.count();
@@ -290,7 +278,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void invalidSpoofedAndOversizedImagesAreRejectedWithoutChangingDatabase() throws Exception {
-        String adminToken = loginAs(TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD);
+        String adminToken = loginAsAdmin();
         long countBefore = productRepo.count();
 
         // Unsupported media type
@@ -321,7 +309,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void errorsDoNotLeakRawExceptionMessages() throws Exception {
-        String adminToken = loginAs(TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD);
+        String adminToken = loginAsAdmin();
         long countBefore = productRepo.count();
 
         // Exceeds VARCHAR(255) on product.name to trigger DB error if unhandled

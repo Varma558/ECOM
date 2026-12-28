@@ -1,6 +1,25 @@
 # ECOM — Full-Stack E-Commerce Application
 
-A full-stack e-commerce web application built with **Spring Boot** (Java 21, Spring Security 7 JWT Resource Server, Spring Data JPA, Flyway, MySQL 8) and **React** (Vite, React Router v6, Axios, Bootstrap 5). It supports public product browsing, category filtering, search, JWT authentication and role-based authorization (`USER` / `ADMIN`), image validation, and transactional server-side checkout.
+A full-stack e-commerce web application built with **Spring Boot** (Java 21, Spring Security 7 OAuth2 Resource Server, Spring Data JPA, Flyway, MySQL 8), **Keycloak** (OIDC Identity Provider with Authorization Code + PKCE), and **React** (Vite, React Router v6, `keycloak-js`, Axios, Bootstrap 5).
+
+---
+
+## Architecture Overview
+
+1. **React Frontend (`Ecom-Frontend`, port `5173`):**
+   - Handles public catalog browsing, search, and shopping cart state (`localStorage` for `cart` and `theme` only).
+   - Uses `keycloak-js` (`onLoad: "check-sso"`, PKCE `S256`, `silent-check-sso.html` with fallback) to authenticate users on Keycloak's hosted login/registration UI.
+   - Keeps access and refresh tokens **strictly in memory** (never in `localStorage` or `sessionStorage`), silently refreshes access tokens before API calls, and attaches `Authorization: Bearer <token>` via a shared Axios client (`src/axios.jsx`).
+2. **Keycloak Identity Provider (`ecom-keycloak`, port `8081`):**
+   - Owns all user accounts, passwords, registration, brute-force protection, and RS256 token issuance for realm **`ecom`** (roles: `USER`, `ADMIN`).
+   - Persists its data in a dedicated **`keycloak`** database inside the MySQL container using its own restricted `keycloak` database user.
+3. **Spring Boot Backend (`Ecom-Backend`, port `8080`):**
+   - Pure stateless **OAuth2 Resource Server**: validates incoming RS256 JWT signatures, expiry, and exact issuer against Keycloak's OIDC `issuer-uri` (`/.well-known/openid-configuration`), and maps exact `realm_access.roles` (`ADMIN`, `USER`) to Spring `ROLE_*` authorities.
+   - Syncs minimal local user profile rows (`id`, `keycloak_id`, `email`, `display_name`) on `GET /api/me` without storing passwords or roles.
+4. **MySQL 8 Database (`springboot-mysql`, host port `3307` -> container `3306`):**
+   - Hosts two separate databases on the persistent `mysql_data` volume:
+     - **`Ecom`**: application schema managed by Flyway (`V1`–`V5`) and validated by Hibernate (`ddl-auto=validate`).
+     - **`keycloak`**: identity provider schema managed exclusively by Keycloak.
 
 ---
 
@@ -8,18 +27,18 @@ A full-stack e-commerce web application built with **Spring Boot** (Java 21, Spr
 
 ### Backend (`Ecom-Backend`)
 - **Java 21** & **Spring Boot 4.2.0**
-- **Spring Security 7** & **OAuth2 Resource Server** (stateless HS256 JWT via `JwtEncoder` / `JwtDecoder`, BCrypt passwords)
+- **Spring Security 7** & **OAuth2 Resource Server** (RS256 JWT validation via `issuer-uri`)
 - **Spring WebMVC** & **Bean Validation** (`jakarta.validation`)
 - **Spring Data JPA / Hibernate** (`ddl-auto=validate`)
-- **MySQL 8.0** (`mysql-connector-j`) & **Flyway** (`V1`–`V4`)
-- **Docker Compose** (MySQL container setup)
-- **JUnit 5**, **MockMvc**, & **Testcontainers** (`mysql:8.0`)
+- **MySQL 8.0** (`mysql-connector-j`) & **Flyway** (`V1`–`V5`)
+- **Keycloak 26.8.4** (`quay.io/keycloak/keycloak:26.8.4`) via Docker Compose
+- **JUnit 5**, **MockMvc**, **Testcontainers** (`mysql:8.0`), & **`testcontainers-keycloak`** (`4.4.1`)
 
 ### Frontend (`Ecom-Frontend`)
 - **React 18** & **Vite 5**
-- **React Router DOM v6**
-- **Axios** (centralized `API` instance in `src/axios.jsx` with Bearer token and 401/403 interceptors)
-- **Bootstrap 5**, **React-Bootstrap**, **Bootstrap Icons**, **React Icons**, & **Sass**
+- **`keycloak-js`** (`26.2.5`, Authorization Code + PKCE `S256`)
+- **React Router DOM v6** & **Axios** (`src/axios.jsx`)
+- **Bootstrap 5**, **React-Bootstrap**, & **Bootstrap Icons**
 - **Vitest** & **React Testing Library**
 
 ---
@@ -29,51 +48,57 @@ A full-stack e-commerce web application built with **Spring Boot** (Java 21, Spr
 ```text
 ECOM/
 ├── .gitignore
+├── PRODUCT.md
+├── DESIGN.md
 ├── README.md
 ├── Ecom-Backend/
 │   ├── .env.example
 │   ├── docker-compose.yml
 │   ├── pom.xml
 │   ├── mvnw / mvnw.cmd
+│   ├── keycloak/
+│   │   ├── ecom-realm.json
+│   │   └── init-keycloak-db.sql
 │   └── src/
 │       ├── main/
 │       │   ├── java/com/example/Ecom_Backend/
 │       │   │   ├── EcomBackendApplication.java
-│       │   │   ├── config/
-│       │   │   │   ├── AdminSeeder.java
-│       │   │   │   └── SecurityConfig.java
+│       │   │   ├── config/SecurityConfig.java
 │       │   │   ├── controller/
-│       │   │   │   ├── AuthController.java
 │       │   │   │   ├── CheckoutController.java
-│       │   │   │   └── ProductController.java
+│       │   │   │   ├── ProductController.java
+│       │   │   │   └── UserController.java
 │       │   │   ├── dto/
 │       │   │   ├── exception/
 │       │   │   ├── model/
 │       │   │   │   ├── Product.java
-│       │   │   │   ├── Role.java
 │       │   │   │   └── User.java
 │       │   │   ├── repo/
 │       │   │   │   ├── ProductRepo.java
 │       │   │   │   └── UserRepo.java
 │       │   │   └── service/
-│       │   │       ├── AuthService.java
 │       │   │       ├── CheckoutService.java
-│       │   │       └── ProductService.java
+│       │   │       ├── ProductService.java
+│       │   │       └── UserSyncService.java
 │       │   └── resources/
 │       │       ├── application.properties
 │       │       └── db/migration/
 │       │           ├── V1__create_product_table.sql
 │       │           ├── V2__insert_sample_products.sql
 │       │           ├── V3__update_categories_and_images.sql
-│       │           └── V4__create_users_table.sql
+│       │           ├── V4__create_users_table.sql
+│       │           └── V5__migrate_users_for_keycloak.sql
 │       └── test/java/com/example/Ecom_Backend/
 └── Ecom-Frontend/
+    ├── .env.example
     ├── index.html
     ├── package.json
     ├── vite.config.js
+    ├── public/silent-check-sso.html
     └── src/
         ├── App.jsx
         ├── axios.jsx
+        ├── keycloak.js
         ├── main.jsx
         ├── Context/
         │   ├── AuthContext.jsx
@@ -83,11 +108,9 @@ ECOM/
         │   ├── Cart.jsx
         │   ├── CheckoutPopup.jsx
         │   ├── Home.jsx
-        │   ├── Login.jsx
         │   ├── Navbar.jsx
         │   ├── Product.jsx
         │   ├── ProtectedRoute.jsx
-        │   ├── Register.jsx
         │   └── UpdateProduct.jsx
         └── test/
             ├── baseline.test.jsx
@@ -100,83 +123,121 @@ ECOM/
 ## Features
 
 - **Public Catalog & Search (`/`, `/product/:id`)**: Browse products, filter by category, view details and images, and search by keyword without signing in.
-- **Authentication (`/login`, `/register`)**: Register (`USER` role only), log in with BCrypt-verified credentials, restore session from `localStorage` with expiry validation on load, and redirect back to the original page after login.
-- **Role-Based Admin Management (`/add_product`, `/product/update/:id`)**: Admin-only product creation, updates (using path `id`), and deletion with JPEG/PNG/WebP magic-byte verification and a 5 MB upload limit.
+- **Keycloak Authentication (PKCE `S256`)**: Hosted login, self-registration (`USER` default role), email-as-username, brute-force protection, silent session check (`silent-check-sso.html` with fallback), and `GET /api/me` profile sync on sign-in.
+- **Role-Based Admin Management (`/add_product`, `/product/update/:id`)**: Admin-only product creation, updates (path `id` authoritative), and deletion with JPEG/PNG/WebP content verification and a 5 MB upload limit.
 - **Shopping Cart & Server-Side Checkout (`/cart`)**:
-  - Cart persisted in `localStorage`, capped at available `stockQuantity`, and preserved on logout.
-  - Guests must sign in before checking out.
-  - Checkout sends `[{ productId, quantity }]` to `POST /api/checkout`; the server aggregates duplicate product IDs, computes prices from the database, and updates stock atomically in a single transaction (returning `409 Conflict` naming the item if stock is insufficient or unavailable, keeping the cart intact).
-- **Light / Dark Theme Toggle**: Persisted in `localStorage`.
+  - Cart persisted in `localStorage`, capped at available `stockQuantity`, and preserved across login/logout.
+  - Guests must sign in via Keycloak before checking out (returning to `/cart`).
+  - Checkout sends `[{ productId, quantity }]` to `POST /api/checkout`; duplicate product IDs are aggregated, prices are computed server-side, and stock updates run atomically in one transaction (`409 Conflict` names the short item and keeps the cart intact).
+- **Light / Dark Editorial Theme Toggle**: Persisted in `localStorage`.
 
 ---
 
 ## Environment Variables
 
-Template: [`Ecom-Backend/.env.example`](Ecom-Backend/.env.example).
+> **Important:** **Spring Boot does not read `.env` files automatically.** Docker Compose reads `Ecom-Backend/.env` automatically when invoked from `Ecom-Backend/`, whereas for Spring Boot you must load those variables into your shell (or IDE Run Configuration) first. Vite reads `Ecom-Frontend/.env` automatically if present (or falls back to the public local dev defaults). Never commit `.env` files to Git (ignored by [`.gitignore`](.gitignore)).
 
-> **Important:** **Spring Boot does not read `.env` files automatically.** Docker Compose reads `Ecom-Backend/.env` automatically when invoked from `Ecom-Backend/`, whereas for the Spring Boot process you must load those environment variables into your shell (or IDE Run Configuration) before starting the backend. Never commit `.env` to Git (it is ignored by [.gitignore](.gitignore)).
+### Backend (`Ecom-Backend/.env` from [`Ecom-Backend/.env.example`](Ecom-Backend/.env.example))
 
 | Variable | Required | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `DB_URL` | Yes | — | JDBC URL, e.g. `jdbc:mysql://localhost:3307/Ecom` |
 | `DB_USERNAME` | Yes | — | MySQL username, e.g. `root` |
 | `DB_PASSWORD` | Yes | — | MySQL password (also used by `docker-compose.yml`) |
-| `DB_NAME` | No | `Ecom` | MySQL database name in `docker-compose.yml` |
+| `DB_NAME` | No | `Ecom` | Application database name in `docker-compose.yml` |
 | `DB_PORT` | No | `3307` | Host port mapped to MySQL port `3306` |
-| `JWT_SECRET` | Yes | — | HS256 signing secret (**minimum 32 bytes / 32 ASCII characters**) |
-| `JWT_EXPIRATION_SECONDS` | No | `3600` | JWT lifetime in seconds (`3600` = 1 hour) |
-| `ADMIN_EMAIL` | No | `""` | Email for initial startup admin user |
-| `ADMIN_PASSWORD` | No | `""` | Password for initial startup admin user |
+| `KEYCLOAK_ISSUER_URI` | Yes | — | Keycloak realm issuer URI, e.g. `http://localhost:8081/realms/ecom` |
 | `FRONTEND_ORIGIN` | No | `http://localhost:5173` | Single origin allowed by backend CORS |
+| `KEYCLOAK_DB_URL` | Yes | — | JDBC URL for Keycloak inside Docker (`jdbc:mysql://mysql-db:3306/keycloak?allowPublicKeyRetrieval=true&useSSL=false`) |
+| `KEYCLOAK_DB_USERNAME` | Yes | — | Dedicated MySQL username for Keycloak (`keycloak`) |
+| `KEYCLOAK_DB_PASSWORD` | Yes | — | Password for the `keycloak` MySQL user |
+| `KEYCLOAK_ADMIN` | Yes | — | Initial Keycloak Admin Console bootstrap username |
+| `KEYCLOAK_ADMIN_PASSWORD` | Yes | — | Initial Keycloak Admin Console bootstrap password |
 
-### How the Admin Account Is Created
-- Public registration (`POST /api/auth/register`) always creates a `USER` account and ignores any `role` field sent by the client.
-- On application startup, `AdminSeeder` checks `ADMIN_EMAIL` and `ADMIN_PASSWORD`. If both are non-blank and **no `ADMIN` user exists yet** in the `users` table, it creates that single `ADMIN` account with a BCrypt-hashed password. Subsequent restarts do not create duplicate admins.
+### Frontend (`Ecom-Frontend/.env` from [`Ecom-Frontend/.env.example`](Ecom-Frontend/.env.example))
+
+Public OIDC settings only (never put secrets in `VITE_*` variables):
+
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `VITE_KEYCLOAK_URL` | No | `http://localhost:8081` | Base URL of the Keycloak server |
+| `VITE_KEYCLOAK_REALM` | No | `ecom` | Keycloak realm name |
+| `VITE_KEYCLOAK_CLIENT_ID` | No | `ecom-frontend` | Public OIDC PKCE client ID |
 
 ---
 
-## Getting Started
+## Startup Order (Required)
+
+Because the Spring Boot backend validates OIDC metadata from `KEYCLOAK_ISSUER_URI` on startup, **start MySQL and Keycloak before starting the backend**.
 
 ### Prerequisites
 - **Java 21** (JDK 21)
-- **Docker & Docker Compose** (used for MySQL and backend Testcontainers tests)
+- **Docker & Docker Compose** (MySQL, Keycloak, and backend Testcontainers suites)
 - **Node.js** (v18+ recommended) and **npm**
 
-### 1. Configure `.env`
+### Step 1: Configure `.env` files
 ```powershell
 cd Ecom-Backend
 Copy-Item .env.example .env
 ```
-Edit `Ecom-Backend\.env` and set your own `DB_PASSWORD`, a `JWT_SECRET` of at least 32 characters, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
+Edit `Ecom-Backend\.env` with your own `DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN`, and `KEYCLOAK_ADMIN_PASSWORD` (keep `KEYCLOAK_DB_URL` pointing to `mysql-db:3306` for container-to-container traffic).
 
-### 2. Start MySQL (Docker Compose)
-From `Ecom-Backend/`:
-```powershell
-docker compose up -d
-```
+Optionally copy `Ecom-Frontend\.env.example` to `Ecom-Frontend\.env` if customizing Keycloak URL/realm/client.
 
-### 3. Load `.env` and Run the Backend
-**Windows (PowerShell):**
+### Step 2: Start MySQL and initialize the `keycloak` schema (one-time)
+Because existing `mysql_data` volumes skip `/docker-entrypoint-initdb.d`, start `mysql-db` first and run [init-keycloak-db.sql](Ecom-Backend/keycloak/init-keycloak-db.sql) against the running container:
+
 ```powershell
 cd Ecom-Backend
+docker compose up -d --wait mysql-db
 Get-Content .env | ForEach-Object {
     if ($_ -match '^\s*([^#][^=]+)=(.*)$') {
         [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
     }
 }
-.\mvnw.cmd spring-boot:run
+(Get-Content keycloak/init-keycloak-db.sql -Raw).Replace('REPLACE_WITH_KEYCLOAK_DB_PASSWORD', $env:KEYCLOAK_DB_PASSWORD) | docker exec -i springboot-mysql mysql -u root "-p$env:DB_PASSWORD"
 ```
 
-**macOS / Linux (bash/zsh):**
+*(macOS / Linux bash:)*
 ```bash
 cd Ecom-Backend
+docker compose up -d --wait mysql-db
+set -a && source .env && set +a
+sed "s/REPLACE_WITH_KEYCLOAK_DB_PASSWORD/${KEYCLOAK_DB_PASSWORD}/g" keycloak/init-keycloak-db.sql | docker exec -i springboot-mysql mysql -u root -p"$DB_PASSWORD"
+```
+
+### Step 3: Start Keycloak (`ecom-keycloak`)
+```powershell
+docker compose up -d
+```
+Wait ~20–30 seconds on first startup, then verify the `ecom` realm OIDC discovery endpoint responds:
+```powershell
+Invoke-RestMethod http://localhost:8081/realms/ecom/.well-known/openid-configuration
+```
+
+### Step 4: Create the First Admin User in Keycloak
+Self-registration only grants the default `USER` role. Create your first `ADMIN` manually in Keycloak:
+1. Open `http://localhost:8081` and sign in with `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`.
+2. Select realm **`ecom`** in the top-left realm dropdown.
+3. Open **Users -> Add user**, enter the email (`Email verified` enabled), and click **Create**.
+4. Open the **Credentials** tab -> **Set password** (turn **Temporary** off) and save.
+5. Open the **Role mapping** tab -> **Assign role** -> filter by **Realm roles**, select **`ADMIN`**, and click **Assign**.
+
+### Step 5: Start the Spring Boot Backend
+In `Ecom-Backend/` with `.env` loaded into the shell:
+
+**Windows (PowerShell):**
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+**macOS / Linux (bash/zsh):**
+```bash
 set -a && source .env && set +a
 ./mvnw spring-boot:run
 ```
+The API listens on `http://localhost:8080`, applies Flyway migrations `V1`–`V5`, validates the schema, and fetches JWKS from Keycloak.
 
-The backend API starts at `http://localhost:8080`. Flyway automatically applies migrations `V1`–`V4`, Hibernate validates the schema (`spring.jpa.hibernate.ddl-auto=validate`), and `AdminSeeder` seeds the first admin if needed.
-
-### 4. Run the Frontend
+### Step 6: Start the React Frontend
 In a second terminal:
 ```bash
 cd Ecom-Frontend
@@ -187,15 +248,15 @@ Open `http://localhost:5173`.
 
 ---
 
-## Running Tests & Production Build
+## Running All Tests & Production Build
 
-### Backend Tests (Testcontainers MySQL + MockMvc)
-Requires **Docker Desktop** running. Tests spin up an isolated `mysql:8.0` container automatically via `@ServiceConnection` (no local `.env` or running MySQL container needed):
-
+### Backend Tests (Testcontainers MySQL + Keycloak + MockMvc)
+Requires **Docker Desktop** running (no local `.env` or manually started containers required):
 ```powershell
 cd Ecom-Backend
 .\mvnw.cmd test
 ```
+This runs unit/integration specs against ephemeral `mysql:8.0` and `quay.io/keycloak/keycloak:26.8.4` Testcontainers (`CheckoutIntegrationTest`, `ErrorHandlingIntegrationTest`, `KeycloakRealIntegrationTest`, `MigrationV5IntegrationTest`, `MultipartLimitIntegrationTest`, `ProductControllerIntegrationTest`, `ResourceServerJwtIntegrationTest`, `SecurityHardeningIntegrationTest`, `UnexpectedErrorIntegrationTest`, `UserProfileSyncIntegrationTest`, and `EcomBackendApplicationTests`).
 
 ### Frontend Tests & Build (Vitest + Vite)
 ```bash
@@ -214,6 +275,7 @@ npm run build
 | `V2` | `V2__insert_sample_products.sql` | Seeds 8 sample products |
 | `V3` | `V3__update_categories_and_images.sql` | Aligns product categories with the frontend and populates PNG placeholder bytes |
 | `V4` | `V4__create_users_table.sql` | Creates the `users` table (`id`, unique `email`, `password_hash`, `role`) |
+| `V5` | `V5__migrate_users_for_keycloak.sql` | Adds unique nullable `keycloak_id` and `display_name`, makes `email` nullable, drops `password_hash` and `role` |
 
 ---
 
@@ -228,10 +290,8 @@ Base URL: `http://localhost:8080/api` (CORS restricted to `FRONTEND_ORIGIN`)
 | `GET` | `/api/products/search?keyword={keyword}` | Public | Case-insensitive keyword search |
 | `GET` | `/api/product/{id}` | Public | Fetch product by ID |
 | `GET` | `/api/product/{productId}/image` | Public | Fetch product image bytes |
-| `POST` | `/api/auth/register` | Public | Register a `USER` (`409` on duplicate email) |
-| `POST` | `/api/auth/login` | Public | Authenticate and receive `{ token, user }` |
-| `GET` | `/api/auth/me` | Signed-in (`USER` / `ADMIN`) | Current user profile (`id`, `email`, `role`) |
-| `POST` | `/api/checkout` | Signed-in (`USER` / `ADMIN`) | Accepts `[{ productId, quantity }]` (1–50 lines); transactional conditional stock decrement (`409` on insufficient/unavailable stock) |
+| `GET` | `/api/me` | Signed-in (`USER` / `ADMIN`) | Syncs and returns local user profile (`id`, `sub`, `email`, `displayName`) |
+| `POST` | `/api/checkout` | Signed-in (`USER` / `ADMIN`) | Accepts `[{ productId, quantity }]` (1–50 lines); transactional stock decrement (`409` on insufficient/unavailable stock) |
 | `POST` | `/api/product` | `ADMIN` only | Multipart (`product` JSON + `imageFile`; JPEG/PNG/WebP `<= 5 MB`) |
 | `PUT` | `/api/product/{id}` | `ADMIN` only | Multipart update; path `id` overrides body `id` (`404` if missing) |
 | `DELETE` | `/api/product/{id}` | `ADMIN` only | Delete product by ID |
@@ -241,7 +301,9 @@ Base URL: `http://localhost:8080/api` (CORS restricted to `FRONTEND_ORIGIN`)
 
 ## Security Notes
 
-- **JWT stored in `localStorage` (XSS trade-off):** The frontend stores the JWT in `localStorage` so it persists across page reloads and can be sent in the `Authorization: Bearer <token>` header without CSRF cookies. The trade-off is that any XSS vulnerability in the frontend could read `localStorage`; moving to an `HttpOnly`, `Secure`, `SameSite` cookie would mitigate script access at the cost of requiring CSRF protection.
-- **1-hour token expiry with no refresh token:** Tokens expire after `JWT_EXPIRATION_SECONDS` (`3600` seconds by default). There is no refresh-token rotation endpoint—once a token expires (or a `401` is returned), the user is logged out and redirected to `/login`.
-- **No login rate limiting yet:** `/api/auth/login` and `/api/auth/register` do not currently enforce IP/account rate limiting or brute-force lockouts.
-- **Frontend role checks are UX convenience only:** Hiding admin links/buttons and guarding routes in React only improves navigation; all authorization is enforced server-side by Spring Security.
+- **Tokens kept in memory only:** Access and refresh tokens stay inside `keycloak-js` memory and are never written to `localStorage` or `sessionStorage` (`localStorage` is used only for `cart`, `theme`, and transient PKCE handshake state cleaned up during redirect handling).
+- **5-minute access tokens & silent refresh:** Keycloak issues access tokens with a 5-minute lifespan (`accessTokenLifespan: 300` seconds). Axios refreshes tokens silently via `keycloak.updateToken(30)` before authenticated requests, and displays a manual `"Session problem, please log in again"` banner instead of auto-redirecting if a freshly refreshed token still returns `401`.
+- **Realm JSON imported once:** [`ecom-realm.json`](Ecom-Backend/keycloak/ecom-realm.json) is imported only when the `ecom` realm does not yet exist in MySQL (`--import-realm` skips existing realms). Later realm or client updates must be applied in the Keycloak Admin Console (or by recreating the `ecom` realm / database).
+- **No SMTP configured locally:** Because no mail server is wired into the realm, "forgot password" and email-verification emails cannot be delivered in local development.
+- **Dev mode only (`start-dev` / HTTP / `localhost`):** Running Keycloak with `start-dev`, plain HTTP, and `localhost` URLs is strictly for local development. Any production deployment requires HTTPS/TLS, Keycloak production startup (`start`), strict hostnames, and externalized secrets.
+- **Frontend role checks are UX convenience only:** Hiding admin links/buttons and guarding routes in React only shapes navigation; Spring Security enforces all permissions server-side on every request.

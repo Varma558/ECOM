@@ -4,8 +4,6 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 @Getter
 @Setter
@@ -18,20 +16,18 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(name = "keycloak_id", unique = true, length = 255)
+    private String keycloakId;
+
+    @Column(unique = true, length = 255)
     private String email;
 
-    @Column(name = "password_hash", nullable = false, length = 255)
-    private String passwordHash;
+    @Column(name = "display_name", length = 255)
+    private String displayName;
 
-    @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(nullable = false, length = 20)
-    private Role role;
-
-    public User(String email, String passwordHash, Role role) {
+    public User(String keycloakId, String email, String displayName) {
+        this.keycloakId = keycloakId;
         this.email = email;
-        this.passwordHash = passwordHash;
-        this.role = role;
+        this.displayName = displayName;
     }
 }
