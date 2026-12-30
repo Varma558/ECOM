@@ -239,7 +239,7 @@ describe('Phase 4 Direct Image URLs & Cart DTO Hygiene', () => {
     expect(createObjectUrlSpy).not.toHaveBeenCalled();
   });
 
-  it('renders a fallback placeholder instead of a broken img when an image fails to load', async () => {
+  it('renders a non-img fallback placeholder instead of a broken img when an image fails to load', async () => {
     render(
       <AppProvider>
         <MemoryRouter>
@@ -253,7 +253,10 @@ describe('Phase 4 Direct Image URLs & Cart DTO Hygiene', () => {
 
     await waitFor(() => {
       expect(document.querySelector('img[src$="/product/1/image"]')).not.toBeInTheDocument();
-      expect(screen.getByTestId('product-image-fallback-1')).toBeInTheDocument();
+      const fallback = screen.getByTestId('product-image-fallback-1');
+      expect(fallback).toBeInTheDocument();
+      expect(fallback.tagName).not.toBe('IMG');
+      expect(fallback.querySelector('img')).toBeNull();
     });
   });
 
@@ -423,5 +426,154 @@ describe('Phase 4 Direct Image URLs & Cart DTO Hygiene', () => {
         )
       ).toBe(true);
     });
+  });
+
+  it('adds an in-memory version query to the updated product image URL across Home, Product and Cart after PUT without affecting other products or localStorage', async () => {
+    const user = userEvent.setup();
+    signIn(['ADMIN']);
+    localStorage.setItem(
+      'cart',
+      JSON.stringify([
+        {
+          id: 1,
+          name: 'iPhone 16 Pro',
+          price: 119900,
+          stockQuantity: 4,
+          quantity: 1,
+          brand: 'Apple',
+        },
+      ])
+    );
+    window.history.pushState({}, '', '/product/update/1');
+
+    render(<App />);
+
+    const nameInput = await screen.findByLabelText(/name/i);
+    await waitFor(() => {
+      expect(nameInput).toHaveValue('iPhone 16 Pro');
+    });
+
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+
+    await waitFor(() => {
+      expect(
+        adapterMock.mock.calls.some(
+          ([cfg]) =>
+            (cfg.method || '').toLowerCase() === 'put' && cfg.url === '/product/1'
+        )
+      ).toBe(true);
+    });
+
+    // Navigate to Home without full page reload
+    await user.click(screen.getByRole('link', { name: /^home$/i }));
+
+    const homeImg1 = await screen.findByAltText('iPhone 16 Pro');
+    const homeImg2 = await screen.findByAltText('Keychron Keyboard');
+    const versionedSrc = homeImg1.getAttribute('src');
+    expect(versionedSrc).toMatch(
+      new RegExp(`^${API.defaults.baseURL}/product/1/image\\?v=\\d+$`)
+    );
+    expect(homeImg2).toHaveAttribute('src', `${API.defaults.baseURL}/product/2/image`);
+
+    // Navigate to Product 1 detail page without full page reload
+    await user.click(screen.getByText('IPHONE 16 PRO').closest('a'));
+    const detailImg = await screen.findByAltText('iPhone 16 Pro');
+    expect(detailImg).toHaveAttribute('src', versionedSrc);
+
+    // Navigate to Cart without full page reload
+    await user.click(screen.getByRole('link', { name: /cart/i }));
+    const cartImg = await screen.findByAltText('iPhone 16 Pro');
+    expect(cartImg).toHaveAttribute('src', versionedSrc);
+
+    // Ensure version query is kept only in memory and not persisted to localStorage
+    const rawCart = localStorage.getItem('cart') || '';
+    expect(rawCart).not.toContain('?v=');
+    const storedKeys = Array.from({ length: localStorage.length }, (_, i) =>
+      localStorage.key(i)
+    );
+    expect(storedKeys.every((k) => k === 'cart' || k === 'theme')).toBe(true);
+  });
+
+  it('sanitizes cart items on load: drops invalid ids or non-objects, coerces numeric fields, and clamps integer quantity', async () => {
+    localStorage.setItem(
+      'cart',
+      JSON.stringify([
+        null,
+        'not-an-object',
+        42,
+        { name: 'Missing Id', price: '10', stockQuantity: '5', quantity: '1', brand: 'X' },
+        { id: 'abc', name: 'Bad Id', price: '10', stockQuantity: '5', quantity: '1', brand: 'X' },
+        { id: 0, name: 'Zero Id', price: '10', stockQuantity: '5', quantity: '1', brand: 'X' },
+        { id: -3, name: 'Negative Id', price: '10', stockQuantity: '5', quantity: '1', brand: 'X' },
+        {
+          id: '1',
+          name: 'iPhone 16 Pro',
+          price: '119900',
+          stockQuantity: '4',
+          quantity: '9.8',
+          brand: 'Apple',
+          imageData: 'stale-bytes',
+        },
+        {
+          id: 2,
+          name: 'Keychron Keyboard',
+          price: '8499.5',
+          stockQuantity: '5',
+          quantity: '0',
+          brand: 'Keychron',
+        },
+        {
+          id: 3,
+          name: 'Cable',
+          price: '199',
+          quantity: '2.9',
+          brand: 'Anker',
+        },
+      ])
+    );
+
+    let observedCart = [];
+    function CartInspector() {
+      const { cart } = useContext(AppContext);
+      observedCart = cart;
+      return <span data-testid="sanitized-count">{cart.length}</span>;
+    }
+
+    render(
+      <AppProvider>
+        <CartInspector />
+      </AppProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sanitized-count')).toHaveTextContent('3');
+    });
+
+    expect(observedCart).toEqual([
+      {
+        id: 1,
+        name: 'iPhone 16 Pro',
+        price: 119900,
+        stockQuantity: 4,
+        quantity: 4,
+        brand: 'Apple',
+      },
+      {
+        id: 2,
+        name: 'Keychron Keyboard',
+        price: 8499.5,
+        stockQuantity: 5,
+        quantity: 1,
+        brand: 'Keychron',
+      },
+      {
+        id: 3,
+        name: 'Cable',
+        price: 199,
+        stockQuantity: undefined,
+        quantity: 2,
+        brand: 'Anker',
+      },
+    ]);
   });
 });

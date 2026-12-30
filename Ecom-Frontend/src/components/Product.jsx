@@ -4,13 +4,14 @@ import { useState } from "react";
 import AppContext from "../Context/Context";
 import API from "../axios";
 import { useAuth } from "../Context/AuthContext";
+import ProductImage from "./ProductImage";
+
 const Product = () => {
   const { id } = useParams();
   const { data, addToCart, removeFromCart, cart, refreshData } =
     useContext(AppContext);
   const { isAdmin } = useAuth();
   const [product, setProduct] = useState(null);
-  const [imageUrl, setImageUrl] = useState("");
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -18,19 +19,9 @@ const Product = () => {
       try {
         const response = await API.get(`/product/${id}`);
         setProduct(response.data);
-        if (response.data.imageName) {
-          fetchImage();
-        }
       } catch (error) {
         console.error("Error fetching product:", error);
       }
-    };
-
-    const fetchImage = async () => {
-      const response = await API.get(`/product/${id}/image`, {
-        responseType: "blob",
-      });
-      setImageUrl(URL.createObjectURL(response.data));
     };
 
     fetchProduct();
@@ -80,10 +71,10 @@ const Product = () => {
 
       <div className="product-detail-card">
         <div className="product-gallery-frame">
-          <img
+          <ProductImage
+            productId={product.id}
+            alt={product.name}
             className="product-gallery-img"
-            src={imageUrl}
-            alt={product.imageName}
           />
         </div>
 

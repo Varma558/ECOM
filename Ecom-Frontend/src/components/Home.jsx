@@ -1,53 +1,15 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext } from "react";
 import { Link } from "react-router-dom";
-import API from "../axios";
 import AppContext from "../Context/Context";
-import unplugged from "../assets/unplugged.png"
+import ProductImage from "./ProductImage";
+import unplugged from "../assets/unplugged.png";
 
 const Home = ({ selectedCategory }) => {
   const { data, isError, addToCart, refreshData } = useContext(AppContext);
-  const [products, setProducts] = useState([]);
-  const [isDataFetched, setIsDataFetched] = useState(false);
-
-  useEffect(() => {
-    if (!isDataFetched) {
-      refreshData();
-      setIsDataFetched(true);
-    }
-  }, [refreshData, isDataFetched]);
-
-  useEffect(() => {
-    if (data && data.length > 0) {
-      const fetchImagesAndUpdateProducts = async () => {
-        const updatedProducts = await Promise.all(
-          data.map(async (product) => {
-            try {
-              const response = await API.get(
-                `/product/${product.id}/image`,
-                { responseType: "blob" }
-              );
-              const imageUrl = URL.createObjectURL(response.data);
-              return { ...product, imageUrl };
-            } catch (error) {
-              console.error(
-                "Error fetching image for product ID:",
-                product.id,
-                error
-              );
-              return { ...product, imageUrl: "placeholder-image-url" };
-            }
-          })
-        );
-        setProducts(updatedProducts);
-      };
-
-      fetchImagesAndUpdateProducts();
-    }
-  }, [data]);
 
   const filteredProducts = selectedCategory
-    ? products.filter((product) => product.category === selectedCategory)
-    : products;
+    ? data.filter((product) => product.category === selectedCategory)
+    : data;
 
   if (isError) {
     return (
@@ -107,8 +69,7 @@ const Home = ({ selectedCategory }) => {
       ) : (
         <div className="catalog-grid">
           {filteredProducts.map((product) => {
-            const { id, brand, name, price, productAvailable, imageUrl } =
-              product;
+            const { id, brand, name, price, productAvailable } = product;
             return (
               <article
                 className={`product-card ${!productAvailable ? "is-unavailable" : ""}`}
@@ -116,7 +77,11 @@ const Home = ({ selectedCategory }) => {
               >
                 <Link to={`/product/${id}`} className="product-card-link">
                   <div className="product-card-media">
-                    <img src={imageUrl} alt={name} className="product-card-img" />
+                    <ProductImage
+                      productId={id}
+                      alt={name}
+                      className="product-card-img"
+                    />
                     <span
                       className={`ecom-pill product-card-badge ${
                         productAvailable ? "ecom-pill-success" : "ecom-pill-neutral"
