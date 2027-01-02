@@ -1,11 +1,13 @@
 package com.example.Ecom_Backend.service;
 
+import com.example.Ecom_Backend.dto.ProductResponse;
 import com.example.Ecom_Backend.exception.InvalidImageException;
 import com.example.Ecom_Backend.exception.ResourceNotFoundException;
 import com.example.Ecom_Backend.model.Product;
 import com.example.Ecom_Backend.repo.ProductRepo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -26,18 +28,26 @@ public class ProductService {
     @Autowired
     private ProductRepo repo;
 
-    public List<Product> getAllProducts(){
-        return repo.findAll();
+    public List<ProductResponse> getAllProducts(){
+        return repo.findAllProductResponses();
     }
 
-    public Product getProductById(int id) {
+    public ProductResponse getProductById(int id) {
+        return repo.findProductResponseById(id).orElse(null);
+    }
+
+    public Product getProductImage(int id) {
         return repo.findById(id).orElse(null);
     }
 
-    public Product addProduct(Product product, MultipartFile imageFile) throws IOException {
+    public boolean existsById(int id) {
+        return repo.existsById(id);
+    }
+
+    public ProductResponse addProduct(Product product, MultipartFile imageFile) throws IOException {
         product.setId(null);
         validateAndApplyImage(product, imageFile);
-        return repo.save(product);
+        return ProductResponse.from(repo.save(product));
     }
 
     public Product updateProduct(int id, Product product, MultipartFile imageFile) throws IOException {
@@ -56,15 +66,16 @@ public class ProductService {
         return repo.save(existing);
     }
 
+    @Transactional
     public void deleteProductById(int id) {
-        repo.deleteById(id);
+        repo.deleteProductByIdDirect(id);
     }
 
-    public List<Product> searchProducts(String keyword) {
+    public List<ProductResponse> searchProducts(String keyword) {
         if (keyword == null || keyword.isBlank()) {
-            return repo.findAll();
+            return repo.findAllProductResponses();
         }
-        return repo.searchProducts(keyword.trim());
+        return repo.searchProductResponses(keyword.trim());
     }
 
     private void validateAndApplyImage(Product target, MultipartFile imageFile) throws IOException {

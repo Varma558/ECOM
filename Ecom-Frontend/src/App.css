@@ -679,6 +679,13 @@ p {
   transition: transform 250ms ease;
 }
 
+.product-image-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
 .product-card:hover .product-card-img {
   transform: scale(1.03);
 }

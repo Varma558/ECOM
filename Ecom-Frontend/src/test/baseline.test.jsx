@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
+import API from '../axios';
 import { AppProvider } from '../Context/Context';
 import Home from '../components/Home';
 import Navbar from '../components/Navbar';
@@ -20,7 +21,10 @@ vi.mock('axios', () => {
       response: { use: vi.fn() },
     },
   };
-  mockClient.create = vi.fn(() => mockClient);
+  mockClient.create = vi.fn((config = {}) => {
+    Object.assign(mockClient.defaults, config);
+    return mockClient;
+  });
   return { default: mockClient };
 });
 
@@ -97,7 +101,8 @@ describe('Frontend baseline public behaviour', () => {
     await waitFor(() => {
       const images = screen.getAllByRole('img');
       expect(images.length).toBeGreaterThanOrEqual(2);
-      expect(images[0]).toHaveAttribute('src', 'blob:mock-image-url');
+      expect(images[0]).toHaveAttribute('src', `${API.defaults.baseURL}/product/1/image`);
+      expect(images[1]).toHaveAttribute('src', `${API.defaults.baseURL}/product/2/image`);
     });
   });
 
@@ -129,7 +134,10 @@ describe('Frontend baseline public behaviour', () => {
     expect(screen.getByText('Flagship Apple smartphone')).toBeInTheDocument();
     expect(screen.getByText('$119900')).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByAltText('product_1.png')).toHaveAttribute('src', 'blob:mock-image-url');
+      expect(screen.getByAltText('iPhone 16 Pro')).toHaveAttribute(
+        'src',
+        `${API.defaults.baseURL}/product/1/image`
+      );
     });
   });
 

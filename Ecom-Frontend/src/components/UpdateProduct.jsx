@@ -1,9 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useContext } from "react";
 import { useParams } from "react-router-dom";
 import API from "../axios";
+import AppContext from "../Context/Context";
 
 const UpdateProduct = () => {
   const { id } = useParams();
+  const { bumpImageVersion, refreshData } = useContext(AppContext);
   const [product, setProduct] = useState({});
   const [image, setImage] = useState();
   const [updateProduct, setUpdateProduct] = useState({
@@ -60,6 +62,8 @@ const UpdateProduct = () => {
         },
       })
       .then(() => {
+        bumpImageVersion(id);
+        refreshData();
         alert("Product updated successfully!");
       })
       .catch((error) => {

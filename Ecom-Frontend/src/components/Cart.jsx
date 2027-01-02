@@ -4,6 +4,7 @@ import AppContext from "../Context/Context";
 import { useAuth } from "../Context/AuthContext";
 import API from "../axios";
 import CheckoutPopup from "./CheckoutPopup";
+import ProductImage from "./ProductImage";
 
 const Cart = () => {
   const { cart, removeFromCart, clearCart, refreshData } = useContext(AppContext);
@@ -14,7 +15,7 @@ const Cart = () => {
   const [checkoutError, setCheckoutError] = useState("");
 
   useEffect(() => {
-    const fetchImagesAndUpdateCart = async () => {
+    const syncCartProducts = async () => {
       try {
         const response = await API.get("/products");
         const productsById = new Map(response.data.map((p) => [p.id, p]));
@@ -24,33 +25,23 @@ const Cart = () => {
           .map((item) => {
             const latest = productsById.get(item.id);
             return {
-              ...latest,
+              id: latest.id,
+              name: latest.name,
+              price: latest.price,
+              stockQuantity: latest.stockQuantity,
+              brand: latest.brand,
               quantity: Math.min(item.quantity, latest.stockQuantity ?? item.quantity),
             };
           });
 
-        const cartItemsWithImages = await Promise.all(
-          updatedCartItems.map(async (item) => {
-            try {
-              const imgResp = await API.get(`/product/${item.id}/image`, {
-                responseType: "blob",
-              });
-              const imageUrl = URL.createObjectURL(imgResp.data);
-              return { ...item, imageUrl };
-            } catch (error) {
-              console.error("Error fetching image:", error);
-              return { ...item, imageUrl: "placeholder-image-url" };
-            }
-          })
-        );
-        setCartItems(cartItemsWithImages);
+        setCartItems(updatedCartItems);
       } catch (error) {
         console.error("Error fetching product data:", error);
       }
     };
 
     if (cart.length) {
-      fetchImagesAndUpdateCart();
+      syncCartProducts();
     } else {
       setCartItems([]);
     }
@@ -160,8 +151,8 @@ const Cart = () => {
             <ul className="cart-list">
               {cartItems.map((item) => (
                 <li key={item.id} className="cart-item-row">
-                  <img
-                    src={item.imageUrl}
+                  <ProductImage
+                    productId={item.id}
                     alt={item.name}
                     className="cart-item-thumb"
                   />

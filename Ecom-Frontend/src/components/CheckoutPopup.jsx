@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal } from 'react-bootstrap';
+import ProductImage from './ProductImage';
 
 const CheckoutPopup = ({ show, handleClose, cartItems, totalPrice, handleCheckout, error }) => {
   return (
@@ -17,8 +18,8 @@ const CheckoutPopup = ({ show, handleClose, cartItems, totalPrice, handleCheckou
           <div className="checkout-items">
             {cartItems.map((item) => (
               <div key={item.id} className="checkout-item-row">
-                <img
-                  src={item.imageUrl}
+                <ProductImage
+                  productId={item.id}
                   alt={item.name}
                   className="checkout-item-thumb"
                 />

@@ -1,18 +1,27 @@
 package com.example.Ecom_Backend.controller;
 
+import com.example.Ecom_Backend.dto.ProductResponse;
 import com.example.Ecom_Backend.model.Product;
 import com.example.Ecom_Backend.service.ProductService;
 import lombok.AllArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ETag;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Enumeration;
+import java.util.HexFormat;
 import java.util.List;
 
 
@@ -27,29 +36,40 @@ public class ProductController {
         return "Hello Varma";
     }
     @GetMapping("/products")
-    public ResponseEntity<List<Product>> getAllProducts(){
+    public ResponseEntity<List<ProductResponse>> getAllProducts(){
         return new ResponseEntity<>(service.getAllProducts(), HttpStatus.OK);
     }
     @GetMapping("/product/{id}")
-    public ResponseEntity<Product> getProductById(@PathVariable int id){
+    public ResponseEntity<ProductResponse> getProductById(@PathVariable int id){
 
-        Product product = service.getProductById(id);
+        ProductResponse product = service.getProductById(id);
         if(product != null)
             return new ResponseEntity<>(product,HttpStatus.OK);
         else
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
     }
     @PostMapping("/product")
-    public ResponseEntity<Product> addProduct(@RequestPart Product product,
-                                              @RequestPart MultipartFile imageFile) throws IOException {
-        Product saved = service.addProduct(product, imageFile);
+    public ResponseEntity<ProductResponse> addProduct(@RequestPart Product product,
+                                                      @RequestPart MultipartFile imageFile) throws IOException {
+        ProductResponse saved = service.addProduct(product, imageFile);
         return new ResponseEntity<>(saved, HttpStatus.CREATED);
     }
     @GetMapping("/product/{productId}/image")
-    public ResponseEntity<byte[]> getImageByProductId(@PathVariable int productId) {
-        Product product = service.getProductById(productId);
+    public ResponseEntity<byte[]> getImageByProductId(@PathVariable int productId,
+                                                      ServletWebRequest request) {
+        Product product = service.getProductImage(productId);
         if (product == null || product.getImageData() == null || product.getImageData().length == 0) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        }
+
+        byte[] imageData = product.getImageData();
+        String etag = computeStrongSha256Etag(imageData);
+
+        if (isNotModified(request, etag)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .cacheControl(CacheControl.noCache())
+                    .eTag(etag)
+                    .build();
         }
 
         MediaType mediaType = (product.getImageType() != null && !product.getImageType().isBlank())
@@ -57,8 +77,36 @@ public class ProductController {
                 : MediaType.IMAGE_PNG;
 
         return ResponseEntity.ok()
+                .cacheControl(CacheControl.noCache())
+                .eTag(etag)
                 .contentType(mediaType)
-                .body(product.getImageData());
+                .body(imageData);
+    }
+
+    private static boolean isNotModified(ServletWebRequest request, String etag) {
+        if (request.checkNotModified(etag)) {
+            return true;
+        }
+        // Spring's ServletWebRequest skips If-None-Match: * on safe (GET) methods;
+        // honor RFC 9110 §13.1.2 wildcard matching when an image representation exists.
+        Enumeration<String> headers = request.getRequest().getHeaders(HttpHeaders.IF_NONE_MATCH);
+        while (headers.hasMoreElements()) {
+            for (ETag candidate : ETag.parse(headers.nextElement())) {
+                if (candidate.isWildcard()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String computeStrongSha256Etag(byte[] bytes) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            return "\"" + HexFormat.of().formatHex(digest) + "\"";
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 digest algorithm unavailable", ex);
+        }
     }
 
     @PutMapping("product/{id}")
@@ -74,8 +122,7 @@ public class ProductController {
     }
     @DeleteMapping("product/{id}")
     public ResponseEntity<String> deleteProductById(@PathVariable int id){
-        Product prd = service.getProductById(id);
-        if(prd != null) {
+        if(service.existsById(id)) {
             service.deleteProductById(id);
             return new ResponseEntity<>("Deleted",HttpStatus.OK);
         }else{
@@ -84,8 +131,8 @@ public class ProductController {
     }
 
     @GetMapping("/products/search")
-    public ResponseEntity<List<Product>> searchProducts(@RequestParam(required = false, defaultValue = "") String keyword){
-        List<Product> products = service.searchProducts(keyword);
+    public ResponseEntity<List<ProductResponse>> searchProducts(@RequestParam(required = false, defaultValue = "") String keyword){
+        List<ProductResponse> products = service.searchProducts(keyword);
         return new ResponseEntity<>(products, HttpStatus.OK);
     }
 }

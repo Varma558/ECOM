@@ -5,6 +5,12 @@ const API = axios.create({
   baseURL: "http://localhost:8080/api",
 });
 
+export function buildProductImageUrl(productId, version) {
+  const baseUrl = (API.defaults.baseURL || "").replace(/\/$/, "");
+  const base = `${baseUrl}/product/${productId}/image`;
+  return version ? `${base}?v=${version}` : base;
+}
+
 let authHandlers = {
   onForbidden: null,
   onSessionProblem: null,
